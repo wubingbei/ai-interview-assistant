@@ -1,0 +1,94 @@
+package com.aiia.controller;
+
+import com.aiia.dto.*;
+import com.aiia.response.Result;
+import com.aiia.service.InterviewService;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * 模拟面试接口
+ */
+@Slf4j
+@RestController
+@RequestMapping("/api/interview")
+@RequiredArgsConstructor
+public class InterviewController {
+
+    private final InterviewService interviewService;
+    private final HttpServletRequest request;
+
+    /**
+     * 创建面试（粘贴JD + 选择简历 → 生成第一题）
+     */
+    @PostMapping("/create")
+    public Result<StartInterviewVO> create(@Valid @RequestBody CreateInterviewRequest req) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("创建面试: userId={}, jdTitle={}", userId, req.getJdTitle());
+        req.setUserId(userId);
+        StartInterviewVO vo = interviewService.createInterview(req);
+        return Result.ok(vo);
+    }
+
+    /**
+     * 提交回答（同步，完整响应）
+     */
+    @PostMapping("/answer")
+    public Result<AnswerResultVO> answer(@Valid @RequestBody SubmitAnswerRequest req) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("提交回答: recordId={}, chatId={}", req.getRecordId(), req.getChatId());
+        AnswerResultVO vo = interviewService.submitAnswer(req, userId);
+        return Result.ok(vo);
+    }
+
+    /**
+     * 提交回答（流式 SSE，实时推送打分过程）
+     */
+    @PostMapping(value = "/answer/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter answerStream(@Valid @RequestBody SubmitAnswerRequest req) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("流式提交回答: recordId={}, chatId={}", req.getRecordId(), req.getChatId());
+        SseEmitter emitter = new SseEmitter(300_000L);
+        interviewService.submitAnswerStream(req, userId, emitter);
+        return emitter;
+    }
+
+    /**
+     * 面试详情（含全部问答记录）
+     */
+    @GetMapping("/{recordId}")
+    public Result<InterviewDetailVO> detail(@PathVariable Long recordId) {
+        Long userId = (Long) request.getAttribute("userId");
+        InterviewDetailVO vo = interviewService.getInterviewDetail(recordId, userId);
+        return Result.ok(vo);
+    }
+
+    /**
+     * 面试列表
+     */
+    @GetMapping("/list")
+    public Result<Page<InterviewListItemVO>> list(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        Long userId = (Long) request.getAttribute("userId");
+        Page<InterviewListItemVO> result = interviewService.listInterviews(page, size, userId);
+        return Result.ok(result);
+    }
+
+    /**
+     * 手动结束面试，生成总结
+     */
+    @PostMapping("/{recordId}/end")
+    public Result<AnswerResultVO> end(@PathVariable Long recordId) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("手动结束面试: recordId={}, userId={}", recordId, userId);
+        AnswerResultVO vo = interviewService.endInterview(recordId, userId);
+        return Result.ok(vo);
+    }
+}

@@ -1,0 +1,225 @@
+<template>
+  <el-container class="main-layout">
+    <!-- 左侧导航 -->
+    <el-aside :width="isCollapse ? '64px' : '220px'" class="aside">
+      <div class="logo" @click="$router.push('/home')">
+        <span v-if="!isCollapse" class="logo-text">🤖 AI面试助手</span>
+        <span v-else class="logo-icon">🤖</span>
+      </div>
+      <el-menu
+        :default-active="activeMenu"
+        :collapse="isCollapse"
+        :collapse-transition="false"
+        router
+        background-color="#304156"
+        text-color="#bfcbd9"
+        active-text-color="#409eff"
+      >
+        <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
+        <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历知识库</span></el-menu-item>
+        <el-menu-item index="/interview"><el-icon><ChatLineSquare /></el-icon><span>模拟面试</span></el-menu-item>
+        <el-menu-item index="/questions"><el-icon><Collection /></el-icon><span>AI题库</span></el-menu-item>
+        <el-menu-item index="/qa"><el-icon><Comment /></el-icon><span>智能问答</span></el-menu-item>
+      </el-menu>
+    </el-aside>
+
+    <!-- 右侧主体 -->
+    <el-container>
+      <el-header class="header">
+        <div class="header-left">
+          <el-icon class="collapse-btn" @click="isCollapse = !isCollapse" :size="20">
+            <Fold v-if="!isCollapse" /><Expand v-else />
+          </el-icon>
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item :to="{ path: '/home' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item v-if="currentTitle">{{ currentTitle }}</el-breadcrumb-item>
+          </el-breadcrumb>
+        </div>
+        <div class="header-right">
+          <el-dropdown trigger="click">
+            <span class="user-info">
+              <el-avatar :size="32" icon="UserFilled" />
+              <span class="nickname">{{ user.nickname || user.email || '用户' }}</span>
+              <el-icon><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item disabled>{{ user.email }}</el-dropdown-item>
+                <el-dropdown-item @click="showProfileDialog">
+                  <el-icon><User /></el-icon> 个人信息
+                </el-dropdown-item>
+                <el-dropdown-item divided @click="handleLogout">
+                  <el-icon><SwitchButton /></el-icon> 退出登录
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </el-header>
+
+      <el-main class="main-content">
+        <router-view />
+      </el-main>
+    </el-container>
+
+    <!-- 个人信息弹窗 -->
+    <el-dialog v-model="profileVisible" title="个人信息" width="480px" destroy-on-close>
+      <el-tabs v-model="profileTab">
+        <!-- 基本资料 -->
+        <el-tab-pane label="基本资料" name="info">
+          <el-form v-if="profile" label-position="top">
+            <el-form-item label="邮箱">
+              <el-input :model-value="profile.email" disabled />
+            </el-form-item>
+            <el-form-item label="昵称">
+              <el-input v-model="nicknameForm" placeholder="请输入新昵称" maxlength="32" show-word-limit />
+            </el-form-item>
+            <el-form-item label="注册时间" v-if="profile.createdTime">
+              <el-input :model-value="formatTime(profile.createdTime)" disabled />
+            </el-form-item>
+            <el-form-item label="最后登录" v-if="profile.lastLoginTime">
+              <el-input :model-value="formatTime(profile.lastLoginTime)" disabled />
+            </el-form-item>
+            <el-button type="primary" :loading="savingNickname" @click="handleSaveNickname">保存昵称</el-button>
+          </el-form>
+          <el-skeleton v-else :rows="4" animated />
+        </el-tab-pane>
+
+        <!-- 修改密码 -->
+        <el-tab-pane label="修改密码" name="password">
+          <el-form ref="pwdFormRef" :model="pwdForm" :rules="pwdRules" label-position="top">
+            <el-form-item label="旧密码" prop="oldPassword">
+              <el-input v-model="pwdForm.oldPassword" type="password" show-password placeholder="请输入旧密码" />
+            </el-form-item>
+            <el-form-item label="新密码" prop="newPassword">
+              <el-input v-model="pwdForm.newPassword" type="password" show-password placeholder="至少6位" />
+            </el-form-item>
+            <el-form-item label="确认新密码" prop="confirmPassword">
+              <el-input v-model="pwdForm.confirmPassword" type="password" show-password placeholder="再次输入新密码" />
+            </el-form-item>
+            <el-button type="primary" :loading="changingPwd" @click="handleChangePassword">修改密码</el-button>
+          </el-form>
+        </el-tab-pane>
+      </el-tabs>
+    </el-dialog>
+  </el-container>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import {
+  HomeFilled, Document, ChatLineSquare, Collection, Comment,
+  Fold, Expand, ArrowDown, SwitchButton, User
+} from '@element-plus/icons-vue'
+import { getProfile, updateProfile, changePassword } from '@/api/user'
+import type { UserProfileVO } from '@/api/types'
+
+const route = useRoute()
+const router = useRouter()
+const user = useUserStore()
+
+const isCollapse = ref(false)
+const activeMenu = computed(() => {
+  const path = route.path
+  if (path.startsWith('/interview')) return '/interview'
+  return path
+})
+const currentTitle = computed(() => route.meta?.title as string || '')
+
+// ========== 个人信息弹窗 ==========
+const profileVisible = ref(false)
+const profileTab = ref('info')
+const profile = ref<UserProfileVO | null>(null)
+const nicknameForm = ref('')
+const savingNickname = ref(false)
+
+async function showProfileDialog() {
+  profileVisible.value = true
+  profileTab.value = 'info'
+  try {
+    profile.value = await getProfile()
+    nicknameForm.value = profile.value.nickname
+  } catch { /* 错误已在拦截器处理 */ }
+}
+
+async function handleSaveNickname() {
+  if (!nicknameForm.value.trim()) { ElMessage.warning('昵称不能为空'); return }
+  savingNickname.value = true
+  try {
+    const res = await updateProfile(nicknameForm.value.trim())
+    // 更新 store 中的昵称
+    user.nickname = res.nickname
+    localStorage.setItem('nickname', res.nickname)
+    if (profile.value) profile.value.nickname = res.nickname
+    ElMessage.success('昵称已更新')
+  } finally { savingNickname.value = false }
+}
+
+// ========== 修改密码 ==========
+const pwdFormRef = ref<FormInstance>()
+const changingPwd = ref(false)
+const pwdForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' })
+
+const validateConfirm = (_rule: any, value: string, cb: Function) => {
+  if (value !== pwdForm.value.newPassword) cb(new Error('两次密码不一致'))
+  else cb()
+}
+const pwdRules: FormRules = {
+  oldPassword: [{ required: true, message: '请输入旧密码', trigger: 'blur' }],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, message: '至少6位', trigger: 'blur' }
+  ],
+  confirmPassword: [
+    { required: true, message: '请确认新密码', trigger: 'blur' },
+    { validator: validateConfirm, trigger: 'blur' }
+  ]
+}
+
+async function handleChangePassword() {
+  const valid = await pwdFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  changingPwd.value = true
+  try {
+    await changePassword(pwdForm.value.oldPassword, pwdForm.value.newPassword)
+    ElMessage.success('密码已修改，请重新登录')
+    pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+    profileVisible.value = false
+    user.logout()
+    router.push('/login')
+  } finally { changingPwd.value = false }
+}
+
+function formatTime(t: string) {
+  return t ? t.replace('T', ' ').substring(0, 19) : ''
+}
+
+// ========== 退出登录 ==========
+async function handleLogout() {
+  await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+    type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消'
+  })
+  user.logout()
+  router.push('/login')
+}
+</script>
+
+<style scoped>
+.main-layout { height: 100vh; }
+.aside { background: #304156; overflow-y: auto; overflow-x: hidden; transition: width 0.3s; }
+.aside .el-menu { border-right: none; }
+.logo { height: 60px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; font-weight: 600; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.1); }
+.logo-icon { font-size: 24px; }
+.header { display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #e4e7ed; padding: 0 20px; height: 60px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
+.header-left { display: flex; align-items: center; gap: 16px; }
+.collapse-btn { cursor: pointer; color: #606266; }
+.collapse-btn:hover { color: #409eff; }
+.header-right { display: flex; align-items: center; }
+.user-info { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #606266; }
+.user-info:hover { color: #409eff; }
+.nickname { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main-content { background: #f5f7fa; overflow-y: auto; height: calc(100vh - 60px); }
+</style>

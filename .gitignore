@@ -1,0 +1,72 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# ==================== 项目自定义 ====================
+
+# 上传文件目录
+uploads/
+
+# 前端构建产物
+ai-front/ai-interview-front/dist/
+ai-front/ai-interview-front/node_modules/
+
+# 嵌入式 Nginx（部署环境独立安装）
+ai-front/nginx-*/
+ai-front/nginx-*/logs/
+
+# 操作系统临时文件
+Thumbs.db
+.DS_Store
+*.swp
+*.swo
+*~
+
+# 日志文件
+*.log
+logs/
+
+# 环境相关配置文件（敏感信息 — 仅保留 application-template.yaml 作为模板）
+application.yaml
+application-prod.yaml
+application-dev.yaml
+.env
+.env.local
+.env.*.local
+
+# IDE 临时文件
+*.pid
+*.tmp
+
+# Maven
+!.mvn/wrapper/maven-wrapper.properties

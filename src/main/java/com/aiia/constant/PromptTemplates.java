@@ -1,0 +1,241 @@
+package com.aiia.constant;
+
+/**
+ * AI 提示词模板常量类
+ * <p>
+ * 所有与 LLM 交互的提示词、邮件模板、解析正则等硬编码文字统一管理在此处。
+ * 修改提示词只需改这一个类，无需深入各个 Service 实现。
+ * </p>
+ */
+public final class PromptTemplates {
+
+    private PromptTemplates() {
+        // 工具类，禁止实例化
+    }
+
+    // ==================== 通用 / RAG ====================
+
+    /** RAG 向量检索无结果时的占位文本 */
+    public static final String RAG_NO_RESULT = "（暂无简历匹配内容）";
+
+    /** RAG 向量检索异常时的占位文本 */
+    public static final String RAG_ERROR = "（简历检索暂不可用）";
+
+    /** 向量检索中无法解析文档名时的默认值 */
+    public static final String UNKNOWN_DOCUMENT = "未知文档";
+
+    /** 简历片段前缀 */
+    public static final String RESUME_FRAGMENT_PREFIX = "【简历片段";
+
+    /** 未作答占位文本 */
+    public static final String NOT_ANSWERED = "（未作答）";
+
+    // ==================== 题目类型 ====================
+
+    public static final String TYPE_TECH = "tech";
+    public static final String TYPE_PROJECT = "project";
+    public static final String TYPE_BEHAVIOR = "behavior";
+    public static final String TYPE_TEXTBOOK = "textbook";
+
+    public static final String[] QUESTION_TYPES = {TYPE_TECH, TYPE_PROJECT, TYPE_BEHAVIOR, TYPE_TEXTBOOK};
+
+    /** 根据类型标识返回中文标签 */
+    public static String questionTypeLabel(String type) {
+        return switch (type) {
+            case TYPE_TECH -> "技术能力";
+            case TYPE_PROJECT -> "项目经验";
+            case TYPE_BEHAVIOR -> "行为素质（软技能/团队协作/解决问题）";
+            case TYPE_TEXTBOOK -> "基础理论（计算机基础/八股文）";
+            default -> "行为素质（软技能/团队协作/解决问题）";
+        };
+    }
+
+    // ==================== 邮箱 ====================
+
+    /** 验证码邮件标题 */
+    public static final String EMAIL_SUBJECT = "AI面试助手 - 邮箱验证码";
+
+    /** 验证码邮件 HTML 模板，使用 {@link String#formatted} 填充 code 和 ttl */
+    public static final String EMAIL_HTML_TEMPLATE = """
+            <div style="max-width:500px;margin:0 auto;font-family:'Microsoft YaHei',sans-serif;">
+              <div style="background:#4f46e5;padding:24px;text-align:center;border-radius:8px 8px 0 0;">
+                <h1 style="color:#fff;margin:0;font-size:20px;">AI 面试助手</h1>
+              </div>
+              <div style="background:#fff;padding:32px;border:1px solid #e5e7eb;border-radius:0 0 8px 8px;">
+                <p style="color:#374151;font-size:15px;margin:0 0 16px;">您的邮箱验证码：</p>
+                <div style="background:#f3f4f6;padding:20px;text-align:center;border-radius:6px;margin-bottom:20px;">
+                  <span style="font-size:32px;font-weight:bold;color:#4f46e5;letter-spacing:8px;">%s</span>
+                </div>
+                <p style="color:#9ca3af;font-size:13px;margin:0;">验证码 %d 分钟内有效，请勿泄露给他人。</p>
+              </div>
+            </div>
+            """;
+
+    // ==================== 面试 - 生成问题 ====================
+
+    /** 面试题目生成 prompt（四类通用），参数：questionIndex+1, totalCount, typeLabel, jdTitle, jdContent, resumeContext */
+    public static final String INTERVIEW_QUESTION_PROMPT = """
+            你是一位资深面试官。请生成第%d个面试问题（共%d题），本题类型为：%s。
+            要求：
+            1. 严格基于候选人简历中已列出的技术栈、项目经历、技能出题，不要超出简历范围
+            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，行为素质类基于团队协作和项目角色，基础理论类基于简历中的技能考查理论深度
+            3. 难度逐步递增，第1题偏基础，后面逐渐深入
+            4. 问题简洁明了，控制在100字以内
+            5. 只输出问题本身，不加任何前缀编号
+            6. 问题尽量覆盖简历项目内容，可以不按顺序提问
+
+            【岗位名称】%s
+            【岗位JD】
+            %s
+            【候选人简历】
+            %s""";
+
+
+    /** 问题文本清理正则：移除编号前缀 */
+    public static final String CLEAN_QUESTION_REGEX_NUMBER = "^[\\d]+[、.．)\\s]*";
+    public static final String CLEAN_QUESTION_REGEX_PREFIX1 = "^问题[：:]\\s*";
+    public static final String CLEAN_QUESTION_REGEX_PREFIX2 = "^面试题[：:]\\s*";
+
+    // ==================== 面试 - 评分 ====================
+
+    /** AI 评分 prompt，参数：jdTitle, jdContent, question, userAnswer */
+    public static final String SCORE_ANSWER_PROMPT = """
+            你是一位资深面试官。请评价候选人对以下面试问题的回答。
+
+            【岗位名称】%s
+            【岗位JD】
+            %s
+            【面试问题】
+            %s
+            【候选人回答】
+            %s
+
+            请按以下格式严格输出：
+            得分：{0-100整数}
+            标准答案：{简明扼要，控制在300字以内，给出一个具备系统思维和工程化视角的参考答案，要求回答标准化，结构化，项目问题要体现工程思维和风险意识}
+            建议：{点评和改进建议，控制在150字以内}""";
+
+    /** 评分结果解析正则 */
+    public static final String SCORE_REGEX = "得分[：:]\\s*(\\d+)";
+    public static final String STANDARD_ANSWER_REGEX = "标准答案[：:]\\s*(.+?)(?=建议[：:]|$)";
+    public static final String SUGGESTION_REGEX = "建议[：:]\\s*(.+)";
+
+    // ==================== 面试 - 总结 ====================
+
+    /** AI 面试总结 prompt，参数：jdTitle, jdContent, qaText, avgScore */
+    public static final String INTERVIEW_SUMMARY_PROMPT = """
+            你是一位资深面试官。请根据以下面试记录生成整体总结评价。
+
+            【岗位名称】%s
+            【岗位JD】
+            %s
+            【面试问答记录】
+            %s
+
+            请按以下格式严格输出（不要加多余内容）：
+            综合总分：{%d}
+            总结评价：{整体表现评价，包括优势、不足、录用建议}""";
+
+    /** 总结结果解析正则 */
+    public static final String TOTAL_SCORE_REGEX = "综合总分[：:]\\s*(\\d+)";
+    public static final String SUMMARY_REGEX = "总结评价[：:]\\s*(.+)";
+
+    /** AI 总结失败时的回退文本模板，参数：questionCount, avgScore */
+    public static String summaryFallback(int questionCount, int avgScore) {
+        return "面试共" + questionCount + "题，综合得分" + avgScore + "分。";
+    }
+
+    // ==================== 文档 - JD 解析 ====================
+
+    /** JD 解析 prompt，参数：jdContent */
+    public static final String JD_ANALYZE_PROMPT = """
+            你是一位资深HR。请解析以下岗位JD，按JSON格式输出（不要markdown代码块）：
+            {
+              "jobTitle": "岗位名称",
+              "responsibilities": ["职责1", "职责2"],
+              "techRequirements": ["技术1", "技术2"],
+              "experienceRequirements": ["经验要求1"],
+              "softSkills": ["软技能1"]
+            }
+
+            JD内容：
+            %s""";
+
+    // ==================== 文档 - 简历解析 ====================
+
+    /** 简历解析 prompt，参数：resumeText（已截断至8000字符以内） */
+    public static final String RESUME_ANALYZE_PROMPT = """
+            你是一位专业简历解析助手。请解析以下简历，按JSON格式输出（不要markdown代码块）：
+            {
+              "name": "姓名",
+              "email": "邮箱",
+              "phone": "电话",
+              "education": "最高学历",
+              "skills": ["技能1", "技能2"],
+              "experiences": [{"company":"公司","position":"职位","duration":"时间段","description":"描述"}],
+              "projects": [{"name":"项目名","role":"角色","description":"描述"}]
+            }
+            缺失字段填空字符串。简历内容：
+            %s""";
+
+    // ==================== 题库 - 批量生成 ====================
+
+    /** 题库批量生成 prompt，参数：count, count, typeInstruction, jdTitle, jdContent, resumeContext */
+    public static final String QUESTION_BANK_GENERATE_PROMPT = """
+            你是一位资深面试官和题库设计专家。请根据以下岗位JD和候选人简历，生成%d个针对性面试题。
+            要求：
+            1. 输出纯JSON数组格式，不要markdown代码块（不要```json），不要任何额外文字说明
+            2. 数组中每个元素是一个JSON对象，包含以下字段：
+               - "type": 题目类型，值为 "tech"(技术能力)、"project"(项目经验)、"behavior"(行为素质) 或 "textbook"(基础理论)
+               - "difficulty": 难度等级，整数1-3（1简单、2中等、3困难），%d题中约1/3为简单、1/3为中等、1/3为困难
+               - "question": 面试问题文本，简洁明了，控制在30字以内
+               - "standardAnswer": 理想回答，按STAR格式书写，控制在150字以内（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
+            3. %s
+            4. 严格基于候选人简历中已列出的技术栈和项目经历出题，不要超出简历范围
+            5. 技术类问题应考查简历中具体技术栈的深度理解和实际应用
+            6. 项目类问题应围绕简历中的实际项目考查难点、架构设计、团队协作等
+            7. 行为类问题应基于简历中的职位和经验考查沟通能力、解决问题、学习能力等
+            8. 基础理论类问题应严格基于简历和JD中的技术栈出题，不要引入简历中未提及的技术
+            9. 问题和标准答案均使用中文
+            10. 务必输出合法JSON，字段名和字符串值使用双引号，不要有注释或尾逗号
+
+            【岗位名称】%s
+            【岗位JD】
+            %s
+            【候选人简历背景】
+            %s
+
+            输出示例格式（JSON数组）：
+            [{"type":"tech","difficulty":1,"question":"HashMap的底层实现原理是什么？","standardAnswer":"S:数据存取场景... T:快速存取键值对... A:数组+链表+红黑树，hash取模定位... R:O(1)平均查找..."},{"type":"textbook","difficulty":2,"question":"TCP三次握手的过程是怎样的？","standardAnswer":"S:建立可靠连接... T:同步序列号... A:SYN→SYN-ACK→ACK... R:确认双方收发能力..."}]""";
+
+    /** 构建类型分配指令 */
+    public static String buildTypeInstruction(String[] types, int count) {
+        if (types.length >= 4) {
+            return "生成" + count + "题，类型按 tech、project、behavior、textbook 循环分配";
+        } else if (types.length == 3) {
+            return "生成" + count + "题，类型按 " + types[0] + "、" + types[1] + "、" + types[2] + " 循环分配";
+        } else if (types.length == 2) {
+            return "生成" + count + "题，类型按 " + types[0] + "、" + types[1] + " 交替分配";
+        } else {
+            return "生成" + count + "题，全部为 " + types[0] + " 类型";
+        }
+    }
+
+    // ==================== 题库 - 重新生成答案 ====================
+
+    /** 重新生成标准答案 prompt，参数：jdTitle, question */
+    public static final String REGENERATE_ANSWER_PROMPT = """
+            你是一位资深面试官。请为以下面试问题生成一个优秀的理想回答。
+            要求：
+            1. 严格按STAR格式书写（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
+            2. 使用中文
+            3. 答案简洁精炼，控制在150字以内
+            4. 只输出标准答案本身，不要任何额外说明、编号或markdown格式
+
+            【岗位名称】%s
+            【面试问题】%s""";
+
+    /** 答案清理正则：移除 markdown 前缀 */
+    public static final String CLEAN_ANSWER_REGEX_PREFIX = "^标准答案[：:]\\s*";
+    public static final String CLEAN_ANSWER_REGEX_MARKDOWN = "^```[\\s\\S]*?\\n|```$";
+}
