@@ -19,11 +19,16 @@ spring:
       base-url: https://dashscope.aliyuncs.com/compatible-mode
       chat:
         options:
-          model: qwen-plus-2025-07-28
+          # 聊天模型（可选，默认 qwen-plus-2025-07-28）
+          # 可选模型：qwen-turbo, qwen-plus, qwen-max, qwen-plus-2025-07-28 等
+          model: ${CHAT_MODEL:qwen-plus-2025-07-28}
       embedding:
         options:
-          model: text-embedding-v3
-          dimensions: 1024
+          # 向量嵌入模型（可选，默认 text-embedding-v3）
+          # 可选模型：text-embedding-v3, text-embedding-v2 等
+          model: ${EMBEDDING_MODEL:text-embedding-v3}
+          # 向量维度（可选，默认 1024）
+          dimensions: ${EMBEDDING_DIMENSIONS:1024}
     vectorstore:
       milvus:
         client:
@@ -72,15 +77,49 @@ spring:
           starttls:
             enable: true
 
+# ==================== RabbitMQ 配置（异步文档处理） ====================
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}
+    listener:
+      simple:
+        concurrency: 2
+        max-concurrency: 4
+        prefetch: 1
+        acknowledge-mode: manual
+
 # ==================== 应用自定义配置 ====================
 app:
   upload:
     dir: ./uploads
-  qa:
-    top-k: 4
-    similarity-threshold: 0.7
   jwt:
     # JWT 签名密钥（必填，至少256位，建议使用随机生成的Base64字符串）
     # 生成命令：openssl rand -base64 32
     secret: ${JWT_SECRET}
     expiration: 604800  # 7天，单位秒
+  rabbitmq:
+    queue: document.process.queue
+
+# ==================== Resilience4j 熔断配置 ====================
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+    instances:
+      analyzeJd: { base-config: default }
+      analyzeResume: { base-config: default }
+      generateQuestion: { base-config: default }
+      scoreAnswer: { base-config: default }
+      generateSummary: { base-config: default }
+      generateQuestions: { base-config: default }
+      regenerateAnswer: { base-config: default }
+      qaAsk: { base-config: default }
+      streamScore: { base-config: default }

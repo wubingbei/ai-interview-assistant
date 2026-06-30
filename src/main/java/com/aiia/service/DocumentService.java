@@ -2,6 +2,7 @@ package com.aiia.service;
 
 import com.aiia.dto.AnalyzeJdVO;
 import com.aiia.dto.AnalyzeResumeVO;
+import com.aiia.dto.DocumentProcessMessage;
 import com.aiia.dto.DocumentVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,4 +29,7 @@ public interface DocumentService {
 
     /** AI 解析简历为结构化数据 */
     AnalyzeResumeVO analyzeResume(Long documentId, Long userId);
+
+    /** 异步处理文档内容（由MQ消费者调用） */
+    void processDocumentContent(DocumentProcessMessage message);
 }

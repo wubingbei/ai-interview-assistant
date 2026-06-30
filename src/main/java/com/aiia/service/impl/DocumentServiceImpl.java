@@ -3,6 +3,7 @@ package com.aiia.service.impl;
 import com.aiia.constant.PromptTemplates;
 import com.aiia.dto.AnalyzeJdVO;
 import com.aiia.dto.AnalyzeResumeVO;
+import com.aiia.dto.DocumentProcessMessage;
 import com.aiia.dto.DocumentVO;
 import com.aiia.entity.Chunk;
 import com.aiia.entity.Document;
@@ -12,6 +13,7 @@ import com.aiia.mapper.DocumentMapper;
 import com.aiia.mapper.ResumeAnalysisMapper;
 import com.aiia.entity.ResumeAnalysis;
 import com.aiia.response.ResultCode;
+import com.aiia.service.AiInvoker;
 import com.aiia.service.DocumentService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -21,7 +23,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.DocumentReader;
 import org.springframework.ai.reader.markdown.MarkdownDocumentReader;
 import org.springframework.ai.reader.pdf.ParagraphPdfDocumentReader;
@@ -29,6 +30,7 @@ import org.springframework.ai.reader.pdf.config.PdfDocumentReaderConfig;
 import org.springframework.ai.reader.tika.TikaDocumentReader;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
@@ -54,7 +56,8 @@ public class DocumentServiceImpl implements DocumentService {
     private final ChunkMapper chunkMapper;
     private final ResumeAnalysisMapper resumeAnalysisMapper;
     private final VectorStore vectorStore;
-    private final ChatClient chatClient;
+    private final AiInvoker aiInvoker;
+    private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
 
     @Value("${app.upload.dir:./uploads}")
@@ -64,10 +67,9 @@ public class DocumentServiceImpl implements DocumentService {
     private static final int MIN_CHUNK_SIZE_CHARS = 80;
     private static final int MIN_CHUNK_LENGTH_TO_EMBED = 5;
 
-    // ==================== 文件上传 ====================
+    // ==================== 文件上传（同步：保存文件+写DB后立即返回） ====================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public DocumentVO uploadDocument(MultipartFile file, Long userId, String title) {
         if (file.isEmpty()) throw new BusinessException(ResultCode.PARAM_ERROR, "上传文件不能为空");
 
@@ -85,13 +87,12 @@ public class DocumentServiceImpl implements DocumentService {
         try { file.transferTo(targetPath.toFile()); }
         catch (IOException e) { throw new BusinessException(ResultCode.SYSTEM_ERROR, "文件保存失败"); }
 
-        return processFile(targetPath.toString(), originalFilename, extension, file.getSize(), userId, title);
+        return enqueueProcess(targetPath.toString(), originalFilename, extension, file.getSize(), userId, title);
     }
 
-    // ==================== 文本粘贴 ====================
+    // ==================== 文本粘贴（同步：保存文件+写DB后立即返回） ====================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public DocumentVO createTextDocument(String title, String content, Long userId) {
         String storedFilename = UUID.randomUUID() + "_" + title.replaceAll("[^a-zA-Z0-9\\u4e00-\\u9fa5]", "_") + ".txt";
         Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
@@ -107,13 +108,14 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         long fileSize = content != null ? content.getBytes(StandardCharsets.UTF_8).length : 0;
-        return processFile(targetPath.toString(), storedFilename, "txt", fileSize, userId, title);
+        return enqueueProcess(targetPath.toString(), storedFilename, "txt", fileSize, userId, title);
     }
 
-    // ==================== 核心处理管道 ====================
-
-    private DocumentVO processFile(String filePath, String fileName, String fileType,
-                                   long fileSize, Long userId, String title) {
+    /**
+     * 插入DB记录 → 发送MQ消息 → 立即返回（消费者异步处理后续步骤）
+     */
+    private DocumentVO enqueueProcess(String filePath, String fileName, String fileType,
+                                      long fileSize, Long userId, String title) {
         Document document = new Document();
         document.setUserId(userId);
         document.setTitle(StringUtils.hasText(title) ? title : fileName);
@@ -121,12 +123,53 @@ public class DocumentServiceImpl implements DocumentService {
         document.setFileType(fileType);
         document.setFileSize(fileSize);
         document.setFilePath(filePath);
-        document.setStatus(1);
+        document.setStatus(1);  // 处理中
         document.setChunkCount(0);
         documentMapper.insert(document);
         Long documentId = document.getId();
 
-        log.info("开始处理文档: id={}, userId={}, name={}", documentId, userId, fileName);
+        log.info("文档记录已创建，投递处理消息: id={}, name={}", documentId, fileName);
+
+        try {
+            DocumentProcessMessage msg = DocumentProcessMessage.builder()
+                    .documentId(documentId)
+                    .filePath(filePath)
+                    .fileName(fileName)
+                    .fileType(fileType)
+                    .fileSize(fileSize)
+                    .userId(userId)
+                    .title(title)
+                    .build();
+            rabbitTemplate.convertAndSend(
+                    com.aiia.config.RabbitMQConfig.EXCHANGE,
+                    com.aiia.config.RabbitMQConfig.ROUTING_KEY,
+                    msg
+            );
+        } catch (Exception e) {
+            log.error("投递文档处理消息失败: id={}", documentId, e);
+            markFailed(document, "消息投递失败: " + e.getMessage());
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "文档处理队列异常");
+        }
+
+        return toVO(document);
+    }
+
+    // ==================== 异步处理管道（由MQ消费者调用） ====================
+
+    @Override
+    public void processDocumentContent(DocumentProcessMessage msg) {
+        Long documentId = msg.getDocumentId();
+        String filePath = msg.getFilePath();
+        String fileName = msg.getFileName();
+        String fileType = msg.getFileType();
+
+        Document document = documentMapper.selectById(documentId);
+        if (document == null) {
+            log.error("文档不存在: id={}", documentId);
+            return;
+        }
+
+        log.info("开始异步处理文档: id={}, name={}", documentId, fileName);
 
         try {
             List<org.springframework.ai.document.Document> documents = readDocuments(filePath, fileType);
@@ -144,7 +187,6 @@ public class DocumentServiceImpl implements DocumentService {
 
             log.info("切片结果: id={}, 切片数={}", documentId, chunks.size());
 
-            // 切片为空时，用更低阈值回退重试
             if (chunks.isEmpty()) {
                 log.warn("切片为空，降低 minChunkSize 回退重试: id={}", documentId);
                 TokenTextSplitter fallback = TokenTextSplitter.builder()
@@ -184,7 +226,6 @@ public class DocumentServiceImpl implements DocumentService {
             document.setStatus(2);
             document.setChunkCount(chunks.size());
             documentMapper.updateById(document);
-            return toVO(document);
 
         } catch (BusinessException e) {
             markFailed(document, e.getMessage()); throw e;
@@ -236,7 +277,7 @@ public class DocumentServiceImpl implements DocumentService {
         String prompt = PromptTemplates.JD_ANALYZE_PROMPT.formatted(jdContent);
 
         try {
-            String response = chatClient.prompt().user(prompt).call().content();
+            String response = aiInvoker.call(prompt, "analyzeJd");
             JsonNode node = objectMapper.readTree(extractJson(response));
             return AnalyzeJdVO.builder()
                     .jobTitle(node.has("jobTitle") ? node.get("jobTitle").asText() : "")
@@ -285,7 +326,7 @@ public class DocumentServiceImpl implements DocumentService {
 
         // 3. LLM 解析
         try {
-            String response = chatClient.prompt().user(prompt).call().content();
+            String response = aiInvoker.call(prompt, "analyzeResume");
             JsonNode node = objectMapper.readTree(extractJson(response));
 
             String name = node.has("name") ? node.get("name").asText() : "";

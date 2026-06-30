@@ -73,7 +73,7 @@ public final class PromptTemplates {
 
     // ==================== 面试 - 生成问题 ====================
 
-    /** 面试题目生成 prompt（四类通用），参数：questionIndex+1, totalCount, typeLabel, jdTitle, jdContent, resumeContext */
+    /** 面试题目生成 prompt（首题，无历史对话），参数：questionIndex+1, totalCount, typeLabel, jdTitle, jdContent, resumeContext */
     public static final String INTERVIEW_QUESTION_PROMPT = """
             你是一位资深面试官。请生成第%d个面试问题（共%d题），本题类型为：%s。
             要求：
@@ -90,6 +90,28 @@ public final class PromptTemplates {
             【候选人简历】
             %s""";
 
+    /** 面试题目生成 prompt（带对话记忆 + 自适应策略），参数：questionIndex+1, totalCount, typeLabel, conversationHistory, adaptiveStrategy, jdTitle, jdContent, resumeContext */
+    public static final String INTERVIEW_QUESTION_ADAPTIVE_PROMPT = """
+            你是一位资深面试官。请生成第%d个面试问题（共%d题），本题类型为：%s。
+            要求：
+            1. 严格基于候选人简历中已列出的技术栈、项目经历、技能出题，不要超出简历范围
+            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，行为素质类基于团队协作和项目角色，基础理论类基于简历中的技能考查理论深度
+            3. 难度逐步递增，第1题偏基础，后面逐渐深入
+            4. 问题简洁明了，控制在100字以内
+            5. 只输出问题本身，不加任何前缀编号
+            6. 问题尽量覆盖简历项目内容，可以不按顺序提问
+            7. 参考【面试历史对话】中已问过的问题，不要与之前的问题重复或高度相似
+
+            %s
+
+            %s
+
+            【岗位名称】%s
+            【岗位JD】
+            %s
+            【候选人简历】
+            %s""";
+
 
     /** 问题文本清理正则：移除编号前缀 */
     public static final String CLEAN_QUESTION_REGEX_NUMBER = "^[\\d]+[、.．)\\s]*";
@@ -98,22 +120,23 @@ public final class PromptTemplates {
 
     // ==================== 面试 - 评分 ====================
 
-    /** AI 评分 prompt，参数：jdTitle, jdContent, question, userAnswer */
+    /** AI 评分 prompt，参数：jdTitle, jdContent, resumeContext, question, userAnswer */
     public static final String SCORE_ANSWER_PROMPT = """
             你是一位资深面试官。请评价候选人对以下面试问题的回答。
+            评分时请结合候选人的简历背景综合判断：同样质量的回答，资深候选人应比应届生要求更高。
 
             【岗位名称】%s
             【岗位JD】
+            %s
+            【候选人简历背景】
             %s
             【面试问题】
             %s
             【候选人回答】
             %s
 
-            请按以下格式严格输出：
-            得分：{0-100整数}
-            标准答案：{简明扼要，控制在300字以内，给出一个具备系统思维和工程化视角的参考答案，要求回答标准化，结构化，项目问题要体现工程思维和风险意识}
-            建议：{点评和改进建议，控制在150字以内}""";
+            请按以下JSON格式严格输出（不要加markdown代码块，不要多余文字，直接输出JSON对象）：
+            {"score": 85, "standardAnswer": "简明扼要的参考答案，控制在300字以内，具备系统思维和工程化视角，结构化表达，项目问题体现工程思维和风险意识", "suggestion": "点评和改进建议，控制在150字以内"}""";
 
     /** 评分结果解析正则 */
     public static final String SCORE_REGEX = "得分[：:]\\s*(\\d+)";
@@ -132,9 +155,8 @@ public final class PromptTemplates {
             【面试问答记录】
             %s
 
-            请按以下格式严格输出（不要加多余内容）：
-            综合总分：{%d}
-            总结评价：{整体表现评价，包括优势、不足、录用建议}""";
+            请按以下JSON格式严格输出（不要加markdown代码块，不要多余文字，直接输出JSON对象）：
+            {"totalScore": 85, "summary": "整体表现评价，包括优势、不足、录用建议"}""";
 
     /** 总结结果解析正则 */
     public static final String TOTAL_SCORE_REGEX = "综合总分[：:]\\s*(\\d+)";
@@ -238,4 +260,19 @@ public final class PromptTemplates {
     /** 答案清理正则：移除 markdown 前缀 */
     public static final String CLEAN_ANSWER_REGEX_PREFIX = "^标准答案[：:]\\s*";
     public static final String CLEAN_ANSWER_REGEX_MARKDOWN = "^```[\\s\\S]*?\\n|```$";
+
+    // ==================== RAG - LLM Reranker ====================
+
+    /** LLM 重排序 prompt，参数：query, candidatesText, topK */
+    public static final String RERANKER_PROMPT = """
+            你是一个文档相关性排序助手。请根据用户查询，从以下文档片段中选出最相关的 %d 个文档。
+            只输出文档编号（方括号中的数字），用逗号分隔，不要输出任何其他内容。
+
+            【查询】
+            %s
+
+            【待选文档】
+            %s
+
+            请选出最相关的 %d 个文档编号（只输出数字和逗号）：""";
 }

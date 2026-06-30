@@ -25,10 +25,13 @@ public class ChatClientConfig {
                 .build();
     }
 
+    /**
+     * 共享的 ChatClient Bean，不注册任何全局 Advisor。
+     * 需要 RAG 的调用方（如 QaServiceImpl）通过 {@code .mutate().defaultAdvisors(advisor).build()}
+     * 显式传入，避免 JD 解析、简历解析、评分等场景被意外注入向量检索上下文。
+     */
     @Bean
-    public ChatClient chatClient(ChatModel chatModel, QuestionAnswerAdvisor advisor) {
-        return ChatClient.builder(chatModel)
-                .defaultAdvisors(advisor)
-                .build();
+    public ChatClient chatClient(ChatModel chatModel) {
+        return ChatClient.builder(chatModel).build();
     }
 }
