@@ -12,6 +12,7 @@
           <el-radio-button value="tech">技术能力</el-radio-button>
           <el-radio-button value="project">项目经验</el-radio-button>
           <el-radio-button value="behavior">行为素质</el-radio-button>
+          <el-radio-button value="textbook">基础理论</el-radio-button>
         </el-radio-group>
       </div>
 
@@ -54,7 +55,7 @@
         <el-form-item label="岗位JD" prop="jdContent"><el-input v-model="genForm.jdContent" type="textarea" :rows="5" placeholder="粘贴JD内容" /></el-form-item>
         <el-row :gutter="20">
           <el-col :span="12"><el-form-item label="题目数量"><el-input-number v-model="genForm.questionCount" :min="1" :max="10" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="题目类型"><el-checkbox-group v-model="genForm.types"><el-checkbox label="tech">技术</el-checkbox><el-checkbox label="project">项目</el-checkbox><el-checkbox label="behavior">行为</el-checkbox></el-checkbox-group></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="题目类型"><el-checkbox-group v-model="genForm.types"><el-checkbox label="tech">技术</el-checkbox><el-checkbox label="project">项目</el-checkbox><el-checkbox label="behavior">行为</el-checkbox><el-checkbox label="textbook">基础理论</el-checkbox></el-checkbox-group></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -71,8 +72,8 @@
           <el-descriptions-item label="难度"><el-rate :model-value="detailData.difficulty" :max="3" disabled show-score /></el-descriptions-item>
           <el-descriptions-item label="来源岗位" :span="2">{{ detailData.jdTitle }}</el-descriptions-item>
         </el-descriptions>
-        <div style="margin-top:16px"><h4>🔍 问题</h4><p style="color:#303133;line-height:1.8">{{ detailData.question }}</p></div>
-        <div style="margin-top:16px"><h4>📝 标准答案</h4><p style="color:#606266;line-height:1.8;white-space:pre-wrap">{{ detailData.standardAnswer }}</p></div>
+        <div style="margin-top:16px"><h4>🔍 问题</h4><MarkdownRenderer :text="detailData.question" /></div>
+        <div style="margin-top:16px"><h4>📝 标准答案</h4><MarkdownRenderer :text="detailData.standardAnswer" /></div>
       </div>
     </el-dialog>
   </div>
@@ -86,14 +87,15 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { listQuestions, generateQuestions, getQuestion, deleteQuestion, regenerateAnswer } from '@/api/questionBank'
 import { listDocuments } from '@/api/document'
 import type { QuestionVO, DocumentVO } from '@/api/types'
+import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 const questions = ref<QuestionVO[]>([])
 const loading = ref(false)
 const page = ref(1); const size = ref(20); const total = ref(0)
 const filterType = ref('')
 
-const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning' }
-const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质' }
+const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning', textbook: 'info' }
+const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质', textbook: '基础理论' }
 
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
 

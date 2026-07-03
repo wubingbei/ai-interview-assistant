@@ -51,6 +51,9 @@
                 <el-dropdown-item divided @click="handleLogout">
                   <el-icon><SwitchButton /></el-icon> 退出登录
                 </el-dropdown-item>
+                <el-dropdown-item divided @click="showDeleteAccountDialog" style="color: #f56c6c">
+                  <el-icon><Delete /></el-icon> 注销账户
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -102,6 +105,29 @@
         </el-tab-pane>
       </el-tabs>
     </el-dialog>
+
+    <!-- 注销账户确认弹窗 -->
+    <el-dialog v-model="deleteAccountVisible" title="注销账户" width="480px" :close-on-click-modal="false">
+      <div style="text-align:center;padding:8px 0 16px">
+        <el-icon :size="48" color="#f56c6c"><WarningFilled /></el-icon>
+        <p style="font-size:15px;color:#303133;margin:12px 0">确定要<strong style="color:#f56c6c">永久注销</strong>您的账户吗？</p>
+        <p style="font-size:13px;color:#909399">
+          此操作<strong style="color:#f56c6c">不可撤销</strong>，您的所有数据将被永久删除：<br />
+          账户信息、简历知识库、面试记录、AI题库等
+        </p>
+      </div>
+      <el-form label-position="top">
+        <el-form-item label="请输入密码以确认注销">
+          <el-input v-model="deletePwd" type="password" show-password placeholder="输入您的登录密码" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="deleteAccountVisible = false">取消</el-button>
+        <el-button type="danger" :loading="deleting" :disabled="!deletePwd" @click="handleDeleteAccount">
+          确认注销
+        </el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
@@ -112,9 +138,9 @@ import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   HomeFilled, Document, ChatLineSquare, Collection, Comment,
-  Fold, Expand, ArrowDown, SwitchButton, User
+  Fold, Expand, ArrowDown, SwitchButton, User, Delete, WarningFilled
 } from '@element-plus/icons-vue'
-import { getProfile, updateProfile, changePassword } from '@/api/user'
+import { getProfile, updateProfile, changePassword, deleteAccount } from '@/api/user'
 import type { UserProfileVO } from '@/api/types'
 
 const route = useRoute()
@@ -191,6 +217,37 @@ async function handleChangePassword() {
     user.logout()
     router.push('/login')
   } finally { changingPwd.value = false }
+}
+
+// ========== 注销账户 ==========
+const deleteAccountVisible = ref(false)
+const deletePwd = ref('')
+const deleting = ref(false)
+
+function showDeleteAccountDialog() {
+  deletePwd.value = ''
+  deleteAccountVisible.value = true
+}
+
+async function handleDeleteAccount() {
+  if (!deletePwd.value) { ElMessage.warning('请输入密码'); return }
+  try {
+    await ElMessageBox.confirm(
+      '此操作将永久删除您的账户及所有关联数据（简历、面试记录、题库等），不可恢复。确定继续吗？',
+      '最后确认',
+      { type: 'error', confirmButtonText: '我确定，永久注销', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' as any }
+    )
+  } catch { return }
+
+  deleting.value = true
+  try {
+    await deleteAccount(deletePwd.value)
+    ElMessage.success('账户已注销')
+    deleteAccountVisible.value = false
+    user.logout()
+    router.push('/login')
+  } catch { /* 错误已在拦截器处理 */ }
+  finally { deleting.value = false }
 }
 
 function formatTime(t: string) {

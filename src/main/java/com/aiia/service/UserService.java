@@ -22,4 +22,7 @@ public interface UserService {
 
     /** 获取个人信息 */
     UserProfileVO getProfile(Long userId);
+
+    /** 注销账户（密码确认后删除用户及所有关联数据） */
+    void deleteAccount(Long userId, String password);
 }

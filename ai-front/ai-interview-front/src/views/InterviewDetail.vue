@@ -14,22 +14,31 @@
         </el-descriptions-item>
         <el-descriptions-item label="创建时间" :span="2">{{ formatTime(detail.createdTime) }}</el-descriptions-item>
       </el-descriptions>
-      <div v-if="detail.interviewSummary" class="summary-text"><h3>📊 面试总结评价</h3><div class="content-text">{{ detail.interviewSummary }}</div></div>
+      <div v-if="detail.interviewSummary" class="summary-text"><h3>📊 面试总结评价</h3><MarkdownRenderer :text="detail.interviewSummary" /></div>
     </el-card>
 
-    <h3 style="margin: 24px 0 16px">📋 问答记录</h3>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin:24px 0 16px">
+      <h3 style="margin:0">📋 问答记录</h3>
+      <el-button type="primary" :loading="savingAll" @click="handleSaveAll">全部保存到题库</el-button>
+    </div>
     <div class="chat-list">
       <el-card v-for="(chat, idx) in detail?.chats" :key="chat.id" class="chat-item" :class="{ 'is-unanswered': !chat.userAnswer }">
         <div class="chat-header">
           <el-tag :type="typeMap[chat.questionType] || 'info'" effect="dark" size="large">{{ typeName[chat.questionType] || chat.questionType }}</el-tag>
           <span class="chat-index">第 {{ idx + 1 }} 题</span>
           <span v-if="chat.singleScore != null" class="chat-score" :class="scoreClass(chat.singleScore)">{{ chat.singleScore }} 分</span>
+          <el-button v-if="chat.userAnswer && savedChatIds.has(chat.id)" type="info" size="small" plain disabled style="margin-left: auto">
+            已保存
+          </el-button>
+          <el-button v-else-if="chat.userAnswer" type="primary" size="small" plain :loading="savingChatId === chat.id" @click.stop="handleSaveToBank(chat.id)" style="margin-left: auto">
+            保存到题库
+          </el-button>
         </div>
-        <div class="chat-section"><h4>🔍 AI提问</h4><div class="content-text">{{ chat.aiQuestion }}</div></div>
-        <div class="chat-section" v-if="chat.userAnswer"><h4>💬 你的回答</h4><div class="content-text">{{ chat.userAnswer }}</div></div>
+        <div class="chat-section"><h4>🔍 AI提问</h4><MarkdownRenderer :text="chat.aiQuestion" /></div>
+        <div class="chat-section" v-if="chat.userAnswer"><h4>💬 你的回答</h4><MarkdownRenderer :text="chat.userAnswer" /></div>
         <div class="chat-section" v-else><h4 style="color:#e6a23c">⚠️ 未作答</h4></div>
-        <div class="chat-section" v-if="chat.standardAnswer"><h4>📝 标准答案</h4><div class="content-text">{{ chat.standardAnswer }}</div></div>
-        <div class="chat-section" v-if="chat.suggestion"><h4>💡 建议</h4><div class="content-text">{{ chat.suggestion }}</div></div>
+        <div class="chat-section" v-if="chat.standardAnswer"><h4>📝 标准答案</h4><MarkdownRenderer :text="chat.standardAnswer" /></div>
+        <div class="chat-section" v-if="chat.suggestion"><h4>💡 建议</h4><MarkdownRenderer :text="chat.suggestion" /></div>
       </el-card>
     </div>
   </div>
@@ -38,18 +47,47 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getInterviewDetail } from '@/api/interview'
+import { saveFromInterview, saveAllFromInterview } from '@/api/questionBank'
 import type { InterviewDetailVO } from '@/api/types'
+import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 const route = useRoute()
 const recordId = Number(route.params.id)
 const detail = ref<InterviewDetailVO | null>(null)
 
-const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning' }
-const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质' }
+const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning', textbook: 'info' }
+const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质', textbook: '基础理论' }
 
 function scoreClass(s: number) { if (s >= 80) return 'score-high'; if (s >= 60) return 'score-mid'; return 'score-low' }
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
+
+// 单题保存到题库
+const savedChatIds = ref(new Set<number>())
+const savingChatId = ref<number | null>(null)
+async function handleSaveToBank(chatId: number) {
+  savingChatId.value = chatId
+  try {
+    await saveFromInterview(chatId)
+    savedChatIds.value.add(chatId)
+    ElMessage.success('已保存到题库')
+  } catch { /* 错误已在拦截器处理 */ }
+  finally { savingChatId.value = null }
+}
+
+// 全部保存到题库
+const savingAll = ref(false)
+async function handleSaveAll() {
+  savingAll.value = true
+  try {
+    const saved = await saveAllFromInterview(recordId)
+    // 全部标记为已保存
+    detail.value?.chats.forEach(c => { if (c.userAnswer) savedChatIds.value.add(c.id) })
+    ElMessage.success(`已保存 ${saved} 道题到题库`)
+  } catch { /* 错误已在拦截器处理 */ }
+  finally { savingAll.value = false }
+}
 
 onMounted(async () => { detail.value = await getInterviewDetail(recordId) })
 </script>

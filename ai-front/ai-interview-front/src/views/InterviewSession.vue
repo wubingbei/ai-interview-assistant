@@ -13,7 +13,7 @@
           </el-tag>
           <span class="question-num">第 {{ currentQuestion.questionIndex + 1 }} 题</span>
         </div>
-        <div class="question-text">{{ currentQuestion.question }}</div>
+        <MarkdownRenderer class="question-text" :text="currentQuestion.question" />
       </el-card>
 
       <el-card v-if="currentQuestion && !scoreResult" class="answer-card">
@@ -32,11 +32,12 @@
       <el-card v-if="scoreResult" class="result-card">
         <div class="score-display"><div class="score-ring" :class="scoreClass">{{ scoreResult.score }}<small>分</small></div></div>
         <el-divider />
-        <div class="result-section" v-if="scoreResult.standardAnswer"><h4>📝 标准答案（STAR格式）</h4><div class="content-text">{{ scoreResult.standardAnswer }}</div></div>
-        <div class="result-section" v-if="scoreResult.suggestion"><h4>💡 改进建议</h4><div class="content-text">{{ scoreResult.suggestion }}</div></div>
+        <div class="result-section" v-if="scoreResult.standardAnswer"><h4>📝 标准答案（STAR格式）</h4><MarkdownRenderer :text="scoreResult.standardAnswer" /></div>
+        <div class="result-section" v-if="scoreResult.suggestion"><h4>💡 改进建议</h4><MarkdownRenderer :text="scoreResult.suggestion" /></div>
         <div style="display:flex;gap:12px;align-items:center">
           <el-button type="primary" :loading="nextLoading" @click="handleNextQuestion">{{ nextQuestion ? '下一题 →' : '查看总结' }}</el-button>
-          <el-button :loading="savingChatId === currentQuestion?.chatId" @click="handleSaveCurrent">保存到题库</el-button>
+          <el-button v-if="currentQuestion && savedChatIds.has(currentQuestion.chatId)" type="info" plain disabled>已保存</el-button>
+          <el-button v-else :loading="savingChatId === currentQuestion?.chatId" @click="handleSaveCurrent">保存到题库</el-button>
         </div>
       </el-card>
 
@@ -49,10 +50,10 @@
         <div class="finish-header"><el-icon :size="48" color="#67c23a"><CircleCheckFilled /></el-icon><h2>面试结束</h2></div>
         <div class="summary-score">综合总分：<span class="big-score">{{ summary.totalScore }}</span> 分</div>
         <el-divider />
-        <div class="summary-text" v-if="summary.interviewSummary"><h4>📊 整体评价</h4><div class="content-text">{{ summary.interviewSummary }}</div></div>
+        <div class="summary-text" v-if="summary.interviewSummary"><h4>📊 整体评价</h4><MarkdownRenderer :text="summary.interviewSummary" /></div>
         <div style="margin-top: 20px; display: flex; gap: 12px">
           <el-button type="primary" @click="$router.push(`/interview/${recordId}/review`)">查看详细回顾</el-button>
-          <el-button :loading="savingAll" @click="handleSaveAll">全部保存到题库</el-button>
+          <el-button :loading="savingAll" :disabled="savingAll" @click="handleSaveAll">全部保存到题库</el-button>
           <el-button @click="$router.push('/interview')">返回列表</el-button>
         </div>
       </el-card>
@@ -81,6 +82,7 @@ import { CircleCheckFilled, WarningFilled } from '@element-plus/icons-vue'
 import { getInterviewDetail, submitAnswerStream, endInterview } from '@/api/interview'
 import { saveFromInterview, saveAllFromInterview } from '@/api/questionBank'
 import type { InterviewDetailVO, AnswerResultVO, NextQuestionVO } from '@/api/types'
+import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 const route = useRoute()
 const recordId = Number(route.params.id)
@@ -322,6 +324,7 @@ async function handleNextQuestion() {
   else loadDetail()
 }
 
+const savedChatIds = ref(new Set<number>())
 const savingChatId = ref<number | null>(null)
 const savingAll = ref(false)
 
@@ -330,6 +333,7 @@ async function handleSaveCurrent() {
   savingChatId.value = currentQuestion.value.chatId
   try {
     await saveFromInterview(currentQuestion.value.chatId)
+    savedChatIds.value.add(currentQuestion.value.chatId)
     ElMessage.success('已保存到题库')
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingChatId.value = null }
@@ -339,6 +343,8 @@ async function handleSaveAll() {
   savingAll.value = true
   try {
     const saved = await saveAllFromInterview(recordId)
+    // 全部标记为已保存
+    detail.value?.chats.forEach(c => { if (c.userAnswer) savedChatIds.value.add(c.id) })
     ElMessage.success(`已保存 ${saved} 道题到题库`)
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingAll.value = false }

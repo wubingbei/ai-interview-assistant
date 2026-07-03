@@ -106,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Edit, UploadFilled } from '@element-plus/icons-vue'
 import * as docApi from '@/api/document'
@@ -133,12 +133,35 @@ function formatSize(bytes: number) {
 }
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
 
+// 异步处理状态轮询：RabbitMQ 后台处理文档，前端定时刷新状态
+let pollTimer: ReturnType<typeof setInterval> | null = null
+const POLL_INTERVAL = 3000 // 3 秒轮询一次
+
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(async () => {
+    const hasProcessing = documents.value.some(d => d.status === 1)
+    if (!hasProcessing) { stopPolling(); return }
+    try {
+      const res = await docApi.listDocuments(page.value, size.value)
+      documents.value = res.records
+      total.value = res.total
+    } catch { /* 轮询失败不弹错误 */ }
+  }, POLL_INTERVAL)
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+}
+
 async function loadData() {
   loading.value = true
   try {
     const res = await docApi.listDocuments(page.value, size.value)
     documents.value = res.records
     total.value = res.total
+    // 如果有处理中的文档，启动轮询
+    if (documents.value.some(d => d.status === 1)) startPolling()
   } finally { loading.value = false }
 }
 
@@ -154,11 +177,12 @@ async function handleUpload() {
   uploading.value = true
   try {
     await docApi.uploadDocument(pendingFile.value, uploadTitle.value || undefined)
-    ElMessage.success('上传成功，正在处理中...')
+    ElMessage.success('上传成功，正在后台处理中...')
     uploadDialogVisible.value = false
     uploadTitle.value = ''
     pendingFile.value = null
     loadData()
+    startPolling() // 启动轮询等待异步处理完成
   } finally { uploading.value = false }
 }
 
@@ -174,10 +198,11 @@ async function handleSaveText() {
   textSaving.value = true
   try {
     await docApi.createTextDocument(textTitle.value, textContent.value)
-    ElMessage.success('保存成功，正在处理中...')
+    ElMessage.success('保存成功，正在后台处理中...')
     textDialogVisible.value = false
     textTitle.value = ''; textContent.value = ''
     loadData()
+    startPolling() // 启动轮询等待异步处理完成
   } finally { textSaving.value = false }
 }
 
@@ -202,6 +227,7 @@ async function handleDelete(id: number) {
 }
 
 onMounted(loadData)
+onUnmounted(stopPolling)
 </script>
 
 <style scoped>

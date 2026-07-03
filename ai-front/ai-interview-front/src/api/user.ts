@@ -1,4 +1,4 @@
-import { get, post, put } from '@/utils/request'
+import { get, post, put, del } from '@/utils/request'
 import type { LoginResponse, UserProfileVO } from './types'
 
 export function sendCode(email: string) {
@@ -18,4 +18,7 @@ export function updateProfile(nickname: string) {
 }
 export function changePassword(oldPassword: string, newPassword: string) {
   return put<void>('/user/password', { oldPassword, newPassword })
+}
+export function deleteAccount(password: string) {
+  return del<void>('/user/account', { params: { password } } as any)
 }

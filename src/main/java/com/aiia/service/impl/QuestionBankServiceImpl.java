@@ -3,26 +3,26 @@ package com.aiia.service.impl;
 import com.aiia.constant.PromptTemplates;
 import com.aiia.dto.GenerateQuestionRequest;
 import com.aiia.dto.QuestionVO;
+import com.aiia.entity.Chunk;
 import com.aiia.entity.QuestionBank;
 import com.aiia.entity.InterviewChat;
 import com.aiia.entity.InterviewRecord;
 import com.aiia.exception.BusinessException;
+import com.aiia.mapper.ChunkMapper;
 import com.aiia.mapper.DocumentMapper;
 import com.aiia.mapper.InterviewChatMapper;
 import com.aiia.mapper.InterviewRecordMapper;
 import com.aiia.mapper.QuestionBankMapper;
 import com.aiia.response.ResultCode;
+import com.aiia.service.AiInvoker;
 import com.aiia.service.QuestionBankService;
+import com.aiia.service.RagService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,15 +39,14 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
     private final QuestionBankMapper questionBankMapper;
     private final DocumentMapper documentMapper;
+    private final ChunkMapper chunkMapper;
     private final InterviewRecordMapper recordMapper;
     private final InterviewChatMapper chatMapper;
-    private final ChatClient chatClient;
-    private final VectorStore vectorStore;
+    private final AiInvoker aiInvoker;
+    private final RagService ragService;
     private final ObjectMapper objectMapper;
-
-    private static final int RAG_TOP_K = 4;
-    private static final double RAG_THRESHOLD = 0.5;
     private static final String[] DEFAULT_TYPES = PromptTemplates.QUESTION_TYPES;
+    private static final int DOCUMENT_CHUNK_SAMPLE_SIZE = 8;
 
     // ==================== 1. 生成题目 ====================
 
@@ -71,15 +70,15 @@ public class QuestionBankServiceImpl implements QuestionBankService {
             types = List.of(DEFAULT_TYPES);
         }
 
-        // RAG 检索简历上下文
-        String resumeContext = retrieveResumeContext(request.getJdContent());
+        // RAG 检索简历上下文（JD 为空时直接从文档分片构建）
+        String resumeContext = buildResumeContext(request);
 
         // 构建 prompt 并调用 LLM
         String prompt = buildGeneratePrompt(
                 request.getJdTitle(), request.getJdContent(), resumeContext, count, types.toArray(new String[0]));
         String response;
         try {
-            response = chatClient.prompt().user(prompt).call().content();
+            response = aiInvoker.call(prompt, "generateQuestions");
             log.info("题库生成 LLM 响应长度: {}", response != null ? response.length() : 0);
         } catch (Exception e) {
             log.error("LLM题库生成失败", e);
@@ -176,7 +175,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
                 qb.getJdTitle(), qb.getQuestion());
 
         try {
-            String newAnswer = chatClient.prompt().user(prompt).call().content();
+            String newAnswer = aiInvoker.call(prompt, "regenerateAnswer");
             newAnswer = newAnswer != null ? newAnswer.trim() : "";
             // 清理可能的 markdown 前缀
             newAnswer = newAnswer.replaceAll(PromptTemplates.CLEAN_ANSWER_REGEX_PREFIX, "");
@@ -291,29 +290,39 @@ public class QuestionBankServiceImpl implements QuestionBankService {
     }
 
     /**
-     * RAG 检索简历上下文（复用自 InterviewServiceImpl）
+     * 构建简历上下文：JD 有意义时走 RAG 混合检索，JD 为空时直接从文档分片采样。
+     * 避免 JD 为空导致向量检索无结果 → LLM 无米下锅返回空数组。
      */
-    private String retrieveResumeContext(String jdContent) {
-        try {
-            List<Document> docs = vectorStore.similaritySearch(
-                    SearchRequest.builder()
-                            .query(jdContent)
-                            .topK(RAG_TOP_K)
-                            .similarityThreshold(RAG_THRESHOLD)
-                            .build());
-            if (docs.isEmpty()) {
-                return PromptTemplates.RAG_NO_RESULT;
-            }
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < docs.size(); i++) {
-                sb.append("【简历片段").append(i + 1).append("】\n")
-                        .append(docs.get(i).getText()).append("\n\n");
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            log.warn("RAG检索失败", e);
-            return PromptTemplates.RAG_ERROR;
+    private String buildResumeContext(GenerateQuestionRequest request) {
+        String jdContent = request.getJdContent();
+
+        // JD 有意义：走正常的 RAG 混合检索
+        if (jdContent != null && !jdContent.isBlank() && !"无".equals(jdContent)) {
+            return ragService.retrieveContext(jdContent);
         }
+
+        // JD 为空：直接从文档分片采样，至少让 LLM 能看到简历内容
+        log.info("JD为空，回退到文档分片采样: documentId={}", request.getDocumentId());
+        List<Chunk> chunks = chunkMapper.selectList(
+                new LambdaQueryWrapper<Chunk>()
+                        .eq(Chunk::getDocumentId, request.getDocumentId())
+                        .orderByAsc(Chunk::getChunkIndex)
+                        .last("LIMIT " + DOCUMENT_CHUNK_SAMPLE_SIZE));
+
+        if (chunks.isEmpty()) {
+            return PromptTemplates.RAG_NO_RESULT;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < chunks.size(); i++) {
+            sb.append("【简历片段").append(i + 1).append("】\n")
+                    .append(chunks.get(i).getContent()).append("\n\n");
+        }
+        log.info("文档分片采样: documentId={}, 采样{}片/共{}片",
+                request.getDocumentId(), chunks.size(),
+                chunkMapper.selectCount(new LambdaQueryWrapper<Chunk>()
+                        .eq(Chunk::getDocumentId, request.getDocumentId())));
+        return sb.toString();
     }
 
     /**

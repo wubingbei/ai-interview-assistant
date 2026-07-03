@@ -5,14 +5,12 @@ import com.aiia.dto.AskResponse;
 import com.aiia.exception.BusinessException;
 import com.aiia.mapper.DocumentMapper;
 import com.aiia.response.ResultCode;
+import com.aiia.service.AiInvoker;
 import com.aiia.service.QaService;
+import com.aiia.service.RagService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.document.Document;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -23,15 +21,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class QaServiceImpl implements QaService {
 
-    private final ChatClient chatClient;
-    private final VectorStore vectorStore;
+    private final AiInvoker aiInvoker;
+    private final RagService ragService;
     private final DocumentMapper documentMapper;
 
     @Override
     public AskResponse ask(String question) {
-        List<Document> retrievedDocs = vectorStore.similaritySearch(
-                SearchRequest.builder().query(question).topK(4).similarityThreshold(0.7).build());
-        log.info("向量检索: question={}, 命中={}", question, retrievedDocs.size());
+        // 混合检索获取文档
+        List<Document> retrievedDocs = ragService.search(question);
+        log.info("混合检索: question={}, 命中={}", question, retrievedDocs.size());
 
         // 构建 RAG prompt：检索结果作为知识库上下文
         String prompt;
@@ -47,15 +45,7 @@ public class QaServiceImpl implements QaService {
             prompt = ctx.toString();
         }
 
-        ChatResponse chatResponse;
-        try {
-            chatResponse = chatClient.prompt().user(prompt).call().chatResponse();
-        } catch (Exception e) {
-            log.error("LLM调用失败", e);
-            throw new BusinessException(ResultCode.LLM_ERROR, "大模型调用失败: " + e.getMessage());
-        }
-
-        String answer = chatResponse.getResult().getOutput().getText();
+        String answer = aiInvoker.call(prompt, "qaAsk");
         List<AskResponse.Source> sources = buildSources(retrievedDocs);
 
         return AskResponse.builder().question(question).answer(answer).sources(sources).build();

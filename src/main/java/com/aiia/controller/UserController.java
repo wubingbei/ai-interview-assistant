@@ -66,4 +66,12 @@ public class UserController {
         userService.changePassword(getUserId(), req.getOldPassword(), req.getNewPassword());
         return Result.ok();
     }
+
+    /** 注销账户（需密码确认，删除用户及所有关联数据） */
+    @DeleteMapping("/account")
+    public Result<Void> deleteAccount(@RequestParam String password) {
+        log.info("用户申请注销: userId={}", getUserId());
+        userService.deleteAccount(getUserId(), password);
+        return Result.ok();
+    }
 }

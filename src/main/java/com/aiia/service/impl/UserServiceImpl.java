@@ -7,6 +7,11 @@ import com.aiia.dto.UserProfileVO;
 import com.aiia.entity.User;
 import com.aiia.exception.BusinessException;
 import com.aiia.mapper.UserMapper;
+import com.aiia.mapper.QuestionBankMapper;
+import com.aiia.mapper.InterviewChatMapper;
+import com.aiia.mapper.InterviewRecordMapper;
+import com.aiia.mapper.DocumentMapper;
+import com.aiia.mapper.ChunkMapper;
 import com.aiia.response.ResultCode;
 import com.aiia.service.UserService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -34,6 +39,11 @@ import java.util.concurrent.TimeUnit;
 public class UserServiceImpl implements UserService {
 
     private final UserMapper userMapper;
+    private final QuestionBankMapper questionBankMapper;
+    private final InterviewChatMapper chatMapper;
+    private final InterviewRecordMapper recordMapper;
+    private final DocumentMapper documentMapper;
+    private final ChunkMapper chunkMapper;
     private final StringRedisTemplate redisTemplate;
     private final JwtUtil jwtUtil;
     private final JavaMailSender mailSender;
@@ -185,6 +195,51 @@ public class UserServiceImpl implements UserService {
         user.setPassword(passwordEncoder.encode(newPassword));
         userMapper.updateById(user);
         log.info("用户修改密码: userId={}", userId);
+    }
+
+    // ==================== 注销账户 ====================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteAccount(Long userId, String password) {
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
+        }
+        if (!passwordEncoder.matches(password, user.getPassword())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "密码错误，无法注销账户");
+        }
+
+        // 1. 删除题库（逻辑删除）
+        questionBankMapper.delete(new LambdaQueryWrapper<com.aiia.entity.QuestionBank>()
+                .eq(com.aiia.entity.QuestionBank::getUserId, userId));
+
+        // 2. 删除面试相关：先查记录ID，再删对话，再删记录
+        java.util.List<com.aiia.entity.InterviewRecord> records = recordMapper.selectList(
+                new LambdaQueryWrapper<com.aiia.entity.InterviewRecord>()
+                        .eq(com.aiia.entity.InterviewRecord::getUserId, userId));
+        for (com.aiia.entity.InterviewRecord record : records) {
+            chatMapper.delete(new LambdaQueryWrapper<com.aiia.entity.InterviewChat>()
+                    .eq(com.aiia.entity.InterviewChat::getRecordId, record.getId()));
+        }
+        recordMapper.delete(new LambdaQueryWrapper<com.aiia.entity.InterviewRecord>()
+                .eq(com.aiia.entity.InterviewRecord::getUserId, userId));
+
+        // 3. 删除文档及切片：先查文档ID，再删切片，再删文档
+        java.util.List<com.aiia.entity.Document> docs = documentMapper.selectList(
+                new LambdaQueryWrapper<com.aiia.entity.Document>()
+                        .eq(com.aiia.entity.Document::getUserId, userId));
+        for (com.aiia.entity.Document doc : docs) {
+            chunkMapper.delete(new LambdaQueryWrapper<com.aiia.entity.Chunk>()
+                    .eq(com.aiia.entity.Chunk::getDocumentId, doc.getId()));
+        }
+        documentMapper.delete(new LambdaQueryWrapper<com.aiia.entity.Document>()
+                .eq(com.aiia.entity.Document::getUserId, userId));
+
+        // 4. 删除用户本身
+        userMapper.deleteById(userId);
+
+        log.info("用户已注销: userId={}, email={}", userId, user.getEmail());
     }
 
     // ==================== 获取个人信息 ====================

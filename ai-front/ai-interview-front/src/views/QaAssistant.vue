@@ -15,7 +15,7 @@
           <el-avatar :size="32" class="qa-avatar ai-avatar">🤖</el-avatar>
           <div class="qa-bubble a-bubble">
             <div v-if="msg.loading"><el-skeleton :rows="3" animated /></div>
-            <div v-else class="answer-text">{{ msg.answer }}</div>
+            <MarkdownRenderer v-else :text="msg.answer" />
             <div v-if="msg.sources && msg.sources.length > 0" class="sources-box">
               <h5>📚 参考来源</h5>
               <div v-for="(src, si) in msg.sources" :key="si" class="source-item">
@@ -42,6 +42,7 @@ import { ref, nextTick } from 'vue'
 import { ChatDotRound, Promotion } from '@element-plus/icons-vue'
 import { ask } from '@/api/qa'
 import type { AskSource } from '@/api/types'
+import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 interface QaMessage { question: string; answer: string; sources: AskSource[]; loading: boolean }
 
