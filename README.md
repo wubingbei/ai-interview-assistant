@@ -18,19 +18,7 @@
 
 求职者准备面试时面临两个痛点：**不知道会被问什么**，以及**回答后缺乏专业反馈**。本项目通过 RAG 技术构建了一套「混合检索 → 自适应出题 → 结构化评分 → 流式反馈」的完整工程链路，让 AI 基于求职者真实简历生成针对性面试题，并给出 0-100 分量化评分 + 标准答案 + 优化建议，帮助求职者在正式面试前完成高质量模拟训练。
 
----
-
-## 核心特性
-
-| 特性 | 说明 |
-|------|------|
-| **混合检索引擎** | 向量语义检索 + MySQL FULLTEXT 关键词检索 + RRF 融合 + LLM Reranker 精排，解决单一向量检索精确术语召回率低的问题 |
-| **自适应出题策略** | 根据上一题得分动态调整难度（< 40 分降难度 → 40-70 分正常 → > 70 分追问架构设计），模拟真实面试官节奏 |
-| **异步文档处理** | RabbitMQ 消息驱动，上传 API 毫秒级返回，消费者异步完成解析 → 分块 → 向量化 |
-| **三重韧性保护** | Resilience4j 熔断（9 个独立实例）+ Spring Retry 指数退避重试 + 多级 Fallback 兜底 |
-| **SSE 流式评分** | Server-Sent Events 推送评分内容，打字机效果，用户体验流畅 |
-| **结构化输出** | Spring AI `callEntity` 直接 JSON → Java Record，替代脆弱的正则解析 |
-| **简历解析缓存** | LLM 解析结果持久化到 `resume_analysis` 表，二次访问零延迟 |
+**技术栈：** Spring Boot 3.5 / Spring AI 1.1 / Java 17 / MyBatis-Plus / MySQL / Redis / PGVector / RabbitMQ / Vue 3 + TypeScript / 阿里百炼 qwen-plus
 
 ---
 
@@ -43,23 +31,23 @@
 └──────────────────────────┬──────────────────────────────┘
                            │ HTTP / SSE
 ┌──────────────────────────┴──────────────────────────────┐
-│                     接入层 (Controller)                  │
+│                     接入层 (Controller)                 │
 │         JwtAuthFilter + 5 个 REST Controller            │
 └──────────────────────────┬──────────────────────────────┘
                            │
 ┌──────────────────────────┴──────────────────────────────┐
-│                    业务服务层 (Service)                  │
+│                    业务服务层 (Service)                 │
 │    User / Document / Interview / QuestionBank / Qa      │
 └──────────┬───────────────────┬──────────────────────────┘
            │                   │
            ▼                   ▼
 ┌─────────────────┐  ┌─────────────────────────────────────┐
 │   AiInvoker     │  │            RagService               │
-│  ┌───────────┐  │  │  语义检索 (Milvus)                   │ 
-│  │  Retry x3 │  │  │  关键词检索 (MySQL FULLTEXT ngram)   │
-│  │  指数退避  │  │  │  RRF 融合 (k=60, topK=8)            │
+│  ┌───────────┐  │  │  语义检索 (PGVector)                │
+│  │  Retry x3 │  │  │  关键词检索 (MySQL FULLTEXT ngram)  │
+│  │  指数退避 │  │  │  RRF 融合 (k=60, topK=8)            │
 │  └───────────┘  │  │  LLM Reranker (topK=4)              │
-│  ┌───────────┐  │  │  三级回退兜底                        │
+│  ┌───────────┐  │  │  三级回退兜底                       │
 │  │ Circuit   │  │  └─────────────────────────────────────┘
 │  │ Breaker   │  │
 │  │ ×9 实例   │  │  PromptTemplates (集中提示词管理)
@@ -70,42 +58,21 @@
 ┌─────────────────────────────────────────────────────────┐
 │                    Spring AI 1.1.8                      │
 │         ChatClient / VectorStore / DocumentReaders      │
-│              阿里百炼 qwen-plus (OpenAI 兼容)            │
+│              阿里百炼 qwen-plus (OpenAI 兼容)           │
 └────────┬──────────────┬──────────────┬──────────────────┘
          │              │              │
          ▼              ▼              ▼
-   ┌──────────┐   ┌──────────┐   ┌──────────┐
-   │  MySQL   │   │  Milvus  │   │  Redis   │
-   │  7 张表  │    │ 1024 维  │   │ 验证码   │
-   │ FULLTEXT │   │ IVF_FLAT │   │ 频率控制  │
-   └──────────┘   └──────────┘   └──────────┘
+   ┌──────────┐   ┌──────────────┐   ┌──────────┐
+   │  MySQL   │   │  PostgreSQL  │   │  Redis   │
+   │  7 张表  │   │ + pgvector   │   │ 验证码   │
+   │ FULLTEXT │   │  HNSW 索引   │   │ 频率控制 │
+   └──────────┘   └──────────────┘   └──────────┘
          │
          ▼
    ┌──────────┐
    │ RabbitMQ │  异步文档处理管道
    └──────────┘
 ```
-
----
-
-## 技术栈
-
-### 后端
-
-| 类别 | 技术 | 版本 |
-|------|------|------|
-| 核心框架 | Spring Boot | 3.5.15 |
-| AI 框架 | Spring AI (ChatClient + VectorStore + DocumentReaders) | 1.1.8 |
-| 语言 | Java | 17 |
-| LLM | 阿里百炼 qwen-plus + text-embedding-v3 (OpenAI 兼容接口) | - |
-| 向量数据库 | Milvus (1024 维, IVF_FLAT, COSINE) | - |
-| ORM | MyBatis-Plus | 3.5.9 |
-| 关系数据库 | MySQL 8 (FULLTEXT ngram 中文分词) | 8.0.34 |
-| 缓存 | Redis (验证码 TTL + 频率控制) | - |
-| 消息队列 | RabbitMQ (异步文档处理) | - |
-| 鉴权 | JWT (jjwt) + BCrypt | 0.12.6 |
-| 韧性 | Resilience4j 熔断 + Spring Retry 重试 | - |
-| 文档解析 | Apache Tika + Spring AI PDF Readers | - |
 
 ---
 
@@ -119,7 +86,7 @@
 
 ```
 查询文本
-  ├── 语义检索：Milvus topK=10（捕获语义相似）
+  ├── 语义检索：PGVector topK=10（HNSW 索引，COSINE 距离，捕获语义相似）
   ├── 关键词检索：MySQL FULLTEXT ngram topK=10（捕获精确匹配）
   │
   └── RRF 融合：score(d) = Σ 1/(k + rank + 1)，k=60，取 topK=8
@@ -133,19 +100,21 @@
 
 **容错设计：** 混合检索失败 → 回退纯语义检索 → 回退占位文本，保证面试流程不中断。
 
+> **为什么选 PGVector 而不是 Milvus？** PostgreSQL + pgvector 扩展将向量存储与关系数据统一在同一数据库生态中，部署运维更简单（一条 `CREATE EXTENSION vector;` 即可），HNSW 索引的查询性能与 Milvus IVF_FLAT 相当，且支持直接用 SQL 做混合检索（向量相似度 + 全文关键词），无需维护两套数据库系统。
+
 ### 2. RabbitMQ 异步文档处理 — 解决上传阻塞 30s+ 的问题
 
-**问题：** 简历上传后需要同步完成解析 → 分块 → 向量化 → Milvus 写入，耗时 30 秒以上，用户体验极差。
+**问题：** 简历上传后需要同步完成解析 → 分块 → 向量化 → PGVector 写入，耗时 30 秒以上，用户体验极差。
 
 **方案：**
 
 ```
 上传文件 → 保存本地 → 写 DB(status=1 处理中) → 投递 MQ 消息 → 立即返回
                                                          │
-                     Consumer 异步消费 ←──────────────────┘
+                     Consumer 异步消费 ←─────────────────┘
                      ├── PDF: ParagraphReader 优先, Tika 兜底
                      ├── TokenTextSplitter 分块 (800 token)
-                     ├── Milvus 向量化存储
+                     ├── PGVector 向量化存储
                      └── DB status=2 完成
 ```
 
@@ -222,13 +191,11 @@ chatClient.mutate()
 
 ## 核心业务流程
 
-### 完整面试链路
-
 ```
 用户上传简历 (PDF/DOCX/MD/TXT)
      │
      ▼
-MQ 异步处理：解析 → 分块(800 token) → 向量化 → Milvus
+MQ 异步处理：解析 → 分块(800 token) → 向量化 → PGVector
      │
      ▼
 用户粘贴 JD（可选）→ AI 解析 JD 关键信息
@@ -237,13 +204,13 @@ MQ 异步处理：解析 → 分块(800 token) → 向量化 → Milvus
 创建面试 → RAG 检索简历片段 → 生成第一题（技术类）
      │
      ▼
-┌─────────────── 循环（默认 5 题）─────────────────┐
+┌─────────────── 循环（默认 5 题）───────────────┐
 │                                                 │
 │  用户提交回答                                    │
 │     ├── 同步模式：AI 评分(0-100) + 标准答案 + 建议│
-│     └── 流式模式：SSE 推送评分内容（打字机效果）   │
+│     └── 流式模式：SSE 推送评分内容（打字机效果）  │
 │                                                 │
-│  非最后一题：注入对话历史 + 自适应策略 → 下一题     │
+│  非最后一题：注入对话历史 + 自适应策略 → 下一题   │
 │                                                 │
 └─────────────────────────────────────────────────┘
      │
@@ -262,8 +229,8 @@ MQ 异步处理：解析 → 分块(800 token) → 向量化 → Milvus
 
 - JDK 17+
 - MySQL 8.0+
+- PostgreSQL 15+（需安装 pgvector 扩展）
 - Redis 7+
-- Milvus 2.4+（standalone 模式即可）
 - RabbitMQ 3.12+
 - 阿里云百炼 API Key（[获取地址](https://bailian.console.aliyun.com/)）
 
@@ -277,11 +244,13 @@ cd ai-interview-assistant
 ### 2. 初始化数据库
 
 ```bash
-# 创建数据库
+# MySQL：创建业务数据库
 mysql -u root -p -e "CREATE DATABASE aiia DEFAULT CHARACTER SET utf8mb4;"
-
-# 导入表结构
 mysql -u root -p aiia < sql/aiia.sql
+
+# PostgreSQL：创建向量数据库 + 安装 pgvector 扩展
+psql -U postgres -c "CREATE DATABASE aiia_vector;"
+psql -U postgres -d aiia_vector -c "CREATE EXTENSION vector;"
 ```
 
 ### 3. 配置环境变量
@@ -290,9 +259,11 @@ mysql -u root -p aiia < sql/aiia.sql
 
 ```yaml
 # LLM
-dashscope:
-  api-key: ${DASHSCOPE_API_KEY}     # 阿里百炼 API Key
-  base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+spring:
+  ai:
+    openai:
+      api-key: ${DASHSCOPE_API_KEY}      # 阿里百炼 API Key
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
 
 # MySQL
 spring:
@@ -301,15 +272,16 @@ spring:
     username: root
     password: ${MYSQL_PASSWORD}
 
-# Milvus
-spring:
-  ai:
-    vectorstore:
-      milvus:
-        host: localhost
-        port: 19530
-        collection-name: rag_knowledge
-        dimension: 1024
+# PGVector 向量库
+pgvector:
+  host: localhost
+  port: 5432
+  database: aiia_vector
+  username: postgres
+  password: ${PG_PASSWORD}
+  table-name: vector_store
+  dimensions: 1024
+  initialize-schema: true
 
 # Redis
 spring:
@@ -352,244 +324,12 @@ npm run dev
 
 ---
 
-## API 概览
-
-### 用户模块 `/api/user`
-
-| 接口 | 方法 | 功能 |
-|------|------|------|
-| `/register` | POST | 邮箱 + 密码注册，返回 JWT |
-| `/login` | POST | 密码登录 / 验证码登录 |
-| `/send-code` | POST | 发送邮箱验证码（Redis 5 分钟 TTL + 60 秒频控） |
-| `/profile` | GET/PUT | 查看 / 修改昵称 |
-| `/password` | PUT | 修改密码 |
-| `/account` | DELETE | 注销账户（密码确认 + 级联删除） |
-
-### 知识库模块 `/api/knowledge-base`
-
-| 接口 | 方法 | 功能 |
-|------|------|------|
-| `/documents` | POST | 上传简历文件（PDF/DOCX/MD/TXT） |
-| `/documents/text` | POST | 粘贴文本简历 |
-| `/documents` | GET | 文档列表（分页） |
-| `/documents/{id}` | DELETE | 删除文档（含向量删除） |
-| `/jd/analyze` | POST | AI 解析 JD |
-| `/documents/{id}/analyze` | POST | AI 解析简历（带缓存） |
-
-### 模拟面试模块 `/api/interview`
-
-| 接口 | 方法 | 功能 |
-|------|------|------|
-| `/create` | POST | 创建面试 + 生成第一题 |
-| `/answer` | POST | 提交回答（同步评分 + 下一题） |
-| `/answer/stream` | POST | 提交回答（SSE 流式评分） |
-| `/{recordId}` | GET | 面试详情 |
-| `/list` | GET | 面试列表 |
-| `/{recordId}/end` | POST | 手动结束 + 生成总结 |
-
-### AI 题库模块 `/api/question-bank`
-
-| 接口 | 方法 | 功能 |
-|------|------|------|
-| `/generate` | POST | AI 批量生成题目（1-10 题） |
-| `/` | GET | 题库列表（分页 + 类型过滤） |
-| `/{id}` | GET | 单题详情 |
-| `/{id}` | DELETE | 删除题目（逻辑删除） |
-| `/{id}/regenerate-answer` | POST | 重新生成标准答案 |
-| `/save-from-interview/{chatId}` | POST | 面试题存入题库 |
-| `/save-all-from-interview/{recordId}` | POST | 批量存入题库 |
-
-### 智能问答模块 `/api/qa`
-
-| 接口 | 方法 | 功能 |
-|------|------|------|
-| `/ask` | POST | RAG 单轮问答（混合检索 + 来源引用） |
-
----
-
-## 数据库设计
-
-```
-┌──────────────┐       ┌──────────────────┐
-│    user      │       │   kb_document    │
-│──────────────│       │──────────────────│
-│ id (PK)      │◄──┐   │ id (PK)          │◄──┐
-│ email (UQ)   │   │   │ user_id (FK)     │   │
-│ password     │   │   │ file_name        │   │
-│ nickname     │   │   │ file_type        │   │
-│ status       │   │   │ status (1/2/3)   │   │
-│ is_deleted   │   │   │ chunk_count      │   │
-└──────────────┘   │   │ is_deleted       │   │
-                   │   └────────┬─────────┘   │
-                   │            │ 1:N         │
-                   │            ▼             │
-                   │   ┌──────────────────┐   │
-                   │   │    kb_chunk       │   │
-                   │   │──────────────────│   │
-                   │   │ id (PK)          │   │
-                   │   │ document_id (FK) │───┘
-                   │   │ content          │
-                   │   │ vector_id        │
-                   │   │ FULLTEXT(ngram)  │
-                   │   │ is_deleted       │
-                   │   └──────────────────┘
-                   │
-                   │   ┌──────────────────┐
-                   │   │ resume_analysis  │
-                   │   │──────────────────│
-                   │   │ id (PK)          │
-                   │   │ document_id (UQ) │─── ► kb_document.id
-                   │   │ name/email/phone │
-                   │   │ skills (JSON)    │
-                   │   │ experiences(JSON)│
-                   │   │ projects (JSON)  │
-                   │   └──────────────────┘
-                   │
-                   │   ┌─────────────────────┐
-                   ├──►│ interview_record    │
-                   │   │─────────────────────│
-                   │   │ id (PK)             │
-                   │   │ user_id (FK)        │
-                   │   │ jd_content          │
-                   │   │ status (0/1)        │
-                   │   │ total_score         │
-                   │   │ interview_summary   │
-                   │   │ question_count      │
-                   │   │ is_deleted          │
-                   │   └─────────┬───────────┘
-                   │             │ 1:N
-                   │             ▼
-                   │   ┌─────────────────────┐
-                   │   │  interview_chat     │
-                   │   │─────────────────────│
-                   │   │ id (PK)             │
-                   │   │ record_id (FK)      │─── ► interview_record.id
-                   │   │ question_index      │
-                   │   │ question_type       │
-                   │   │ ai_question         │
-                   │   │ user_answer         │
-                   │   │ single_score        │
-                   │   │ standard_answer     │
-                   │   │ suggestion          │
-                   │   └─────────────────────┘
-                   │
-                   │   ┌─────────────────────┐
-                   │   │ interview_resume    │
-                   │   │─────────────────────│
-                   │   │ id (PK)             │
-                   │   │ record_id (FK)      │─── ► interview_record.id
-                   │   │ document_id (FK)    │─── ► kb_document.id
-                   │   │ UQ(record_id, doc_id)│
-                   │   └─────────────────────┘
-                   │
-                   │   ┌─────────────────────┐
-                   └──►│   question_bank     │
-                       │─────────────────────│
-                       │ id (PK)             │
-                       │ user_id (FK)        │
-                       │ question_type       │
-                       │ question            │
-                       │ standard_answer     │
-                       │ difficulty (1/2/3)  │
-                       │ is_deleted          │
-                       └─────────────────────┘
-```
-
-**设计特点：**
-
-- 全局逻辑删除（`is_deleted` + MyBatis-Plus `@TableLogic`）
-- 自动填充 `created_time` / `updated_time`
-- `kb_chunk.content` 使用 FULLTEXT + ngram 分词器支持中文关键词检索
-- `resume_analysis` 唯一索引 `document_id` 实现解析缓存
-- `interview_resume` 联合唯一索引防止面试重复绑定同一简历
-
----
-
-## 项目结构
-
-```
-ai-interview-assistant/
-├── src/main/java/com/aiia/
-│   ├── AiiApplication.java              # 启动类
-│   │
-│   ├── config/                          # 配置层
-│   │   ├── ChatClientConfig.java        # ChatClient Bean + Advisor 隔离设计
-│   │   ├── RabbitMQConfig.java          # 队列/交换机/绑定配置
-│   │   ├── ResilienceConfig.java        # 9 个独立熔断器实例
-│   │   ├── JwtAuthFilter.java           # JWT 认证过滤器 (Order=1)
-│   │   ├── SecurityConfig.java          # Spring Security 配置
-│   │   ├── MybatisPlusConfig.java       # 分页 + 自动填充
-│   │   ├── WebConfig.java               # CORS + 静态资源
-│   │   └── MailConfig.java             # 邮件发送配置
-│   │
-│   ├── constant/                        # 常量
-│   │   └── PromptTemplates.java         # 所有提示词 + 正则 + 邮件模板
-│   │
-│   ├── controller/                      # 接入层
-│   │   ├── UserController.java          # 用户模块
-│   │   ├── DocumentController.java      # 知识库模块
-│   │   ├── InterviewController.java     # 模拟面试模块
-│   │   ├── QuestionBankController.java  # AI 题库模块
-│   │   └── QaController.java           # 智能问答模块
-│   │
-│   ├── service/                         # 业务服务层
-│   │   ├── AiInvoker.java              # ★ 统一 LLM 调用封装 (重试+熔断)
-│   │   ├── RagService.java             # ★ 混合检索 + RRF + Rerank
-│   │   ├── impl/
-│   │   │   ├── UserServiceImpl.java
-│   │   │   ├── DocumentServiceImpl.java
-│   │   │   ├── InterviewServiceImpl.java
-│   │   │   ├── QuestionBankServiceImpl.java
-│   │   │   └── QaServiceImpl.java
-│   │   └── (接口省略)
-│   │
-│   ├── consumer/                        # MQ 消费者
-│   │   └── DocumentProcessConsumer.java # 异步文档处理
-│   │
-│   ├── entity/                          # 实体 (MyBatis-Plus)
-│   ├── mapper/                          # Mapper 接口
-│   ├── dto/                             # 数据传输对象
-│   │   ├── request/                     # 请求 DTO
-│   │   └── response/                    # 响应 DTO
-│   │
-│   ├── response/                        # 统一响应
-│   │   ├── Result.java                  # 统一返回包装
-│   │   └── ResultCode.java             # 状态码枚举
-│   │
-│   ├── exception/                       # 异常处理
-│   │   └── GlobalExceptionHandler.java  # 全局异常处理器
-│   │
-│   └── utils/                           # 工具类
-│       └── JwtUtil.java                # JWT 生成/解析
-│
-├── src/main/resources/
-│   └── application.yaml                 # 配置文件
-│
-├── sql/
-│   └── aiia.sql                         # 建表脚本 (7 张表)
-│
-├── ai-front/
-│   └── ai-interview-front/              # Vue 3 前端
-│       └── src/
-│           ├── views/                   # 页面组件
-│           ├── components/              # 通用组件
-│           ├── stores/                  # Pinia 状态管理
-│           ├── router/                  # Vue Router
-│           ├── api/                     # Axios 封装
-│           └── utils/                   # 工具函数
-│
-├── pom.xml                              # Maven 依赖
-└── README.md
-```
-
----
-
 ## 技术决策记录
 
 | 决策点 | 选择 | 原因 |
 |--------|------|------|
 | LLM 接入方式 | Spring AI ChatClient | 声明式调用 + 原生支持 Advisor/Structured Output，比手写 HTTP 更简洁 |
-| 向量库 | Milvus | 开源 + 本地部署 + 支持 IVF_FLAT + COSINE，适合个人项目 |
+| 向量库 | PGVector (PostgreSQL + pgvector) | 统一数据库生态，部署简单（`CREATE EXTENSION vector`），HNSW 索引性能优异，支持 SQL 直接做混合检索 |
 | 检索策略 | 混合检索 + RRF + Rerank | 单一向量检索精确术语召回率低，混合检索兼顾语义和精确匹配 |
 | 文档处理 | RabbitMQ 异步 | 同步处理 30s+ 阻塞用户，异步后毫秒级返回 |
 | 韧性方案 | Resilience4j + Spring Retry | 熔断保护服务 + 重试处理临时故障，两层互补 |
