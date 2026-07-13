@@ -44,7 +44,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -203,6 +202,7 @@ public class DocumentServiceImpl implements DocumentService {
         }
         log.info("开始异步处理文档: id={}, name={}", documentId, fileName);
 
+        List<String> vectorIds = new ArrayList<>();
         try {
             // 2. 读取文档内容（根据文件类型选择对应的阅读器）
             List<org.springframework.ai.document.Document> documents = readDocuments(filePath, fileType);
@@ -251,6 +251,7 @@ public class DocumentServiceImpl implements DocumentService {
                 cr.setChunkAbstract(text != null && text.length() > 150 ? text.substring(0, 150) + "..." : text);  // 生成150字摘要
                 cr.setVectorId(vectorId);
                 chunkRecords.add(cr);
+                vectorIds.add(vectorId);
             }
             // 7. 写入向量数据库（自动调用Embedding模型将文本转换为向量）
             vectorStore.add(chunks);
@@ -269,11 +270,14 @@ public class DocumentServiceImpl implements DocumentService {
             document.setChunkCount(chunks.size());
             documentMapper.updateById(document);
         } catch (BusinessException e) {
-            // 业务异常：直接标记失败并抛出
+            // 补偿清理：PGVector 已写入的向量（步骤7成功但后续MySQL写/解析失败时残留）
+            cleanupPgVectorVectors(vectorIds, documentId);
             markFailed(document, e.getMessage()); throw e;
         } catch (Exception e) {
             // 系统异常：记录详细日志，标记失败并抛出
             log.error("文档处理失败: id={}", documentId, e);
+            // 补偿清理：PGVector 已写入的向量
+            cleanupPgVectorVectors(vectorIds, documentId);
             markFailed(document, "处理异常: " + e.getMessage());
             throw new BusinessException(ResultCode.DOCUMENT_READ_ERROR, "文档处理失败");
         }
@@ -292,24 +296,36 @@ public class DocumentServiceImpl implements DocumentService {
         if (document == null) throw new BusinessException(ResultCode.NOT_FOUND, "文档不存在");
         if (!document.getUserId().equals(userId)) throw new BusinessException(ResultCode.PARAM_ERROR, "无权操作");
         if (document.getStatus() != 3) throw new BusinessException(ResultCode.PARAM_ERROR, "只有处理失败的文档才能重试");
-        log.info("重试文档处理: id={}, name={}", id, document.getFileName());
+        log.info("手动重试文档处理: id={}, name={}", id, document.getFileName());
+        // 手动重试：重置计数器后执行清理+重投
+        document.setRetryCount(0);
+        autoRetry(document);
+    }
 
-        // 2. 清理旧的失败切片和向量数据
+    /**
+     * 内部自动重试（不校验 userId —— 由定时任务或手动重试调用方自行校验权限）。
+     * 执行清理旧向量+旧切片 → 重置状态 → 累加重试次数 → 重新投递 MQ。
+     */
+    public void autoRetry(Document document) {
+        Long id = document.getId();
+        // 清理旧的失败切片和向量数据
         List<Chunk> oldChunks = chunkMapper.selectList(
                 new LambdaQueryWrapper<Chunk>().eq(Chunk::getDocumentId, id));
         if (!oldChunks.isEmpty()) {
-            // 提取所有向量ID
             List<String> vectorIds = oldChunks.stream().map(Chunk::getVectorId).collect(Collectors.toList());
-            // 从向量数据库中删除旧向量（失败时忽略异常，避免阻塞重试流程）
-            try { vectorStore.delete(vectorIds); } catch (Exception e) { log.warn("清理旧向量失败: {}", e.getMessage()); }
+            // 从向量数据库中删除旧向量（失败记 error，方便运维发现）
+            try { vectorStore.delete(vectorIds); }
+            catch (Exception e) { log.error("清理旧向量失败（需手动清理）: id={}, count={}", id, vectorIds.size(), e); }
             // 从数据库中删除旧切片记录
             chunkMapper.delete(new LambdaQueryWrapper<Chunk>().eq(Chunk::getDocumentId, id));
         }
-        // 3. 重置文档状态为"处理中"（状态码1）
+        // 重置文档状态为"处理中"（状态码1），累加重试次数
         document.setStatus(1);
         document.setChunkCount(0);
+        document.setErrorMsg(null);
+        document.setRetryCount(document.getRetryCount() != null ? document.getRetryCount() + 1 : 1);
         documentMapper.updateById(document);
-        // 4. 重新构建MQ消息并投递到队列
+        // 重新构建MQ消息并投递到队列
         DocumentProcessMessage msg = DocumentProcessMessage.builder()
                 .documentId(document.getId())
                 .filePath(document.getFilePath())
@@ -319,12 +335,8 @@ public class DocumentServiceImpl implements DocumentService {
                 .userId(document.getUserId())
                 .title(document.getTitle())
                 .build();
-        rabbitTemplate.convertAndSend(
-                RabbitMQConfig.EXCHANGE,      // 交换机名称
-                RabbitMQConfig.ROUTING_KEY,   // 路由键
-                msg                           // 消息体
-        );
-        log.info("文档重试消息已投递: id={}", id);
+        rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE, RabbitMQConfig.ROUTING_KEY, msg);
+        log.info("文档重试消息已投递: id={}, retryCount={}", id, document.getRetryCount());
     }
 
     // ==================== 查询 / 删除 ====================
@@ -536,8 +548,23 @@ public class DocumentServiceImpl implements DocumentService {
         return reader.get();
     }
 
+    /**
+     * 补偿清理 PGVector 中已写入的向量（步骤7成功但后续MySQL写入失败时残留）。
+     * 失败仅记录日志，不抛异常阻塞主流程。
+     */
+    private void cleanupPgVectorVectors(List<String> vectorIds, Long documentId) {
+        if (vectorIds.isEmpty()) return;
+        try {
+            vectorStore.delete(vectorIds);
+            log.info("补偿清理 PGVector 向量完成: documentId={}, count={}", documentId, vectorIds.size());
+        } catch (Exception e) {
+            log.error("补偿清理 PGVector 向量失败（需手动清理）: documentId={}, count={}", documentId, vectorIds.size(), e);
+        }
+    }
+
     private void markFailed(Document doc, String reason) {
         doc.setStatus(3);
+        doc.setErrorMsg(reason);
         documentMapper.updateById(doc);
         log.warn("文档处理失败: id={}, name={}, reason={}", doc.getId(), doc.getFileName(), reason);
     }

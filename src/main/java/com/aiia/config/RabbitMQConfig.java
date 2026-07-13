@@ -16,12 +16,47 @@ public class RabbitMQConfig {
     public static final String EXCHANGE = "document.process.exchange";
     public static final String ROUTING_KEY = "document.process";
 
+    // 死信队列
+    public static final String DLQ_QUEUE = "document.process.dlq";
+    public static final String DLX_EXCHANGE = "document.process.dlx.exchange";
+    public static final String DLX_ROUTING_KEY = "document.process.dlq";
+
     /**
-     * 持久化队列
+     * 持久化队列，绑定死信交换机，拒绝的消息自动进入 DLQ
      */
     @Bean
     public Queue documentProcessQueue() {
-        return QueueBuilder.durable(QUEUE).build();
+        return QueueBuilder.durable(QUEUE)
+                .withArgument("x-dead-letter-exchange", DLX_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", DLX_ROUTING_KEY)
+                .build();
+    }
+
+    /**
+     * 死信队列
+     */
+    @Bean
+    public Queue documentProcessDlq() {
+        return QueueBuilder.durable(DLQ_QUEUE).build();
+    }
+
+    /**
+     * 死信交换机
+     */
+    @Bean
+    public TopicExchange documentProcessDlxExchange() {
+        return new TopicExchange(DLX_EXCHANGE, true, false);
+    }
+
+    /**
+     * 死信队列绑定死信交换机
+     */
+    @Bean
+    public Binding documentProcessDlqBinding() {
+        return BindingBuilder
+                .bind(documentProcessDlq())
+                .to(documentProcessDlxExchange())
+                .with(DLX_ROUTING_KEY);
     }
 
     /**

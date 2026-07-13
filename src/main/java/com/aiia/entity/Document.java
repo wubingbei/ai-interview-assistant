@@ -36,6 +36,12 @@ public class Document {
     /** 处理状态: 1=处理中, 2=完成, 3=失败 */
     private Integer status;
 
+    /** 自动重试次数（最大3次），手动重试时重置为0 */
+    private Integer retryCount;
+
+    /** 最近一次失败的错误信息 */
+    private String errorMsg;
+
     /** 切片数量 */
     private Integer chunkCount;
 

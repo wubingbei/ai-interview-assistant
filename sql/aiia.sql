@@ -11,7 +11,7 @@
  Target Server Version : 80034 (8.0.34)
  File Encoding         : 65001
 
- Date: 03/07/2026 16:31:26
+ Date: 13/07/2026 18:28:23
 */
 
 SET NAMES utf8mb4;
@@ -90,7 +90,7 @@ CREATE TABLE `kb_chunk`  (
   INDEX `idx_document_id`(`document_id` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE,
   FULLTEXT INDEX `ft_content`(`content`) WITH PARSER `ngram`
-) ENGINE = InnoDB AUTO_INCREMENT = 6 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历文本切片' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 14 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历文本切片' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
 -- Table structure for kb_document
@@ -105,6 +105,8 @@ CREATE TABLE `kb_document`  (
   `file_size` bigint NOT NULL DEFAULT 0 COMMENT '文件大小(字节)',
   `file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '本地存储路径',
   `status` tinyint NOT NULL DEFAULT 1 COMMENT '文件处理状态：1处理中，2完成，3失败',
+  `retry_count` tinyint NOT NULL DEFAULT 0 COMMENT '自动重试次数（最大3次）',
+  `error_msg` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '最近一次失败的错误信息',
   `chunk_count` int NOT NULL DEFAULT 0 COMMENT '文档切片总数',
   `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
   `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -113,7 +115,23 @@ CREATE TABLE `kb_document`  (
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历知识库文档' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 8 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历知识库文档' ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for prompt_template
+-- ----------------------------
+DROP TABLE IF EXISTS `prompt_template`;
+CREATE TABLE `prompt_template`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板唯一标识，对应代码常量名',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板正文（保留 %s/%d 占位符）',
+  `description` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '用途 + 参数顺序说明',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删，1已删',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_name`(`name` ASC) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 10 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'LLM 提示词模板（默认值由应用启动时自动灌入）' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for question_bank
@@ -134,7 +152,7 @@ CREATE TABLE `question_bank`  (
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_question_type`(`question_type` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'AI题库' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 19 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'AI题库' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
 -- Table structure for resume_analysis
@@ -154,7 +172,7 @@ CREATE TABLE `resume_analysis`  (
   `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_document_id`(`document_id` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历AI解析结果缓存' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 9 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历AI解析结果缓存' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
 -- Table structure for user
@@ -175,21 +193,5 @@ CREATE TABLE `user`  (
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '用户表' ROW_FORMAT = Dynamic;
-
--- ----------------------------
--- Table structure for prompt_template
--- ----------------------------
-DROP TABLE IF EXISTS `prompt_template`;
-CREATE TABLE `prompt_template`  (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板唯一标识，对应代码常量名',
-  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板正文（保留 %s/%d 占位符）',
-  `description` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '用途 + 参数顺序说明',
-  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删，1已删',
-  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uk_name`(`name` ASC) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'LLM 提示词模板（默认值由应用启动时自动灌入）' ROW_FORMAT = Dynamic;
 
 SET FOREIGN_KEY_CHECKS = 1;
