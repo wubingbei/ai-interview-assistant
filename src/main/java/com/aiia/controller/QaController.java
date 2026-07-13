@@ -7,10 +7,10 @@ import com.aiia.service.QaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 /**
  * 智能问答接口
@@ -24,12 +24,25 @@ public class QaController {
     private final QaService qaService;
 
     /**
-     * RAG 智能问答（单轮）
+     * RAG 智能问答（纯文本）
      */
     @PostMapping("/ask")
     public Result<AskResponse> ask(@Valid @RequestBody AskRequest request) {
         log.info("收到问答请求: question={}", request.getQuestion());
         AskResponse response = qaService.ask(request.getQuestion());
+        return Result.ok(response);
+    }
+
+    /**
+     * 多模态问答（文本 + 图片/文件上传）
+     */
+    @PostMapping("/ask-files")
+    public Result<AskResponse> askWithFiles(
+            @RequestParam("question") String question,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+        log.info("收到多模态问答请求: question={}, files={}",
+                question, files != null ? files.size() : 0);
+        AskResponse response = qaService.askWithFiles(question, files);
         return Result.ok(response);
     }
 }

@@ -53,29 +53,23 @@ const routes: RouteRecordRaw[] = [
         name: 'QuestionBank',
         component: () => import('@/views/QuestionBank.vue'),
         meta: { title: 'AI题库' }
-      },
-      {
-        path: 'qa',
-        name: 'QaAssistant',
-        component: () => import('@/views/QaAssistant.vue'),
-        meta: { title: '智能问答' }
       }
     ]
   }
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory('/aiia/'),
   routes
 })
 
 // 路由守卫：未登录跳转登录页
 router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('token')
-  if (to.path !== '/login' && !token) {
-    next('/login')
-  } else if (to.path === '/login' && token) {
-    next('/home')
+  if (to.name !== 'Login' && !token) {
+    next({ name: 'Login' })
+  } else if (to.name === 'Login' && token) {
+    next({ name: 'Home' })
   } else {
     next()
   }

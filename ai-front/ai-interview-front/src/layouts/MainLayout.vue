@@ -19,7 +19,6 @@
         <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历知识库</span></el-menu-item>
         <el-menu-item index="/interview"><el-icon><ChatLineSquare /></el-icon><span>模拟面试</span></el-menu-item>
         <el-menu-item index="/questions"><el-icon><Collection /></el-icon><span>AI题库</span></el-menu-item>
-        <el-menu-item index="/qa"><el-icon><Comment /></el-icon><span>智能问答</span></el-menu-item>
       </el-menu>
     </el-aside>
 
@@ -27,7 +26,10 @@
     <el-container>
       <el-header class="header">
         <div class="header-left">
-          <el-icon class="collapse-btn" @click="isCollapse = !isCollapse" :size="20">
+          <span class="hamburger-btn" @click="mobileMenuVisible = true">
+            <span class="hbar"></span><span class="hbar"></span><span class="hbar"></span>
+          </span>
+          <el-icon class="collapse-btn desktop-only" @click="isCollapse = !isCollapse" :size="20">
             <Fold v-if="!isCollapse" /><Expand v-else />
           </el-icon>
           <el-breadcrumb separator="/">
@@ -129,6 +131,17 @@
       </template>
     </el-dialog>
   </el-container>
+
+  <!-- 移动端：Drawer 侧滑菜单 -->
+  <el-drawer v-model="mobileMenuVisible" direction="ltr" size="200px" :with-header="false" class="mobile-drawer">
+    <div class="drawer-logo" @click="mobileMenuVisible = false; $router.push('/home')">🤖 AI面试助手</div>
+    <el-menu :default-active="activeMenu" router background-color="#fff" text-color="#303133" active-text-color="#409eff" class="drawer-menu" @select="mobileMenuVisible = false">
+      <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
+      <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历知识库</span></el-menu-item>
+      <el-menu-item index="/interview"><el-icon><ChatLineSquare /></el-icon><span>模拟面试</span></el-menu-item>
+      <el-menu-item index="/questions"><el-icon><Collection /></el-icon><span>AI题库</span></el-menu-item>
+    </el-menu>
+  </el-drawer>
 </template>
 
 <script setup lang="ts">
@@ -137,7 +150,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
-  HomeFilled, Document, ChatLineSquare, Collection, Comment,
+  HomeFilled, Document, ChatLineSquare, Collection,
   Fold, Expand, ArrowDown, SwitchButton, User, Delete, WarningFilled
 } from '@element-plus/icons-vue'
 import { getProfile, updateProfile, changePassword, deleteAccount } from '@/api/user'
@@ -148,6 +161,7 @@ const router = useRouter()
 const user = useUserStore()
 
 const isCollapse = ref(false)
+const mobileMenuVisible = ref(false)
 const activeMenu = computed(() => {
   const path = route.path
   if (path.startsWith('/interview')) return '/interview'
@@ -279,4 +293,57 @@ async function handleLogout() {
 .user-info:hover { color: #409eff; }
 .nickname { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-content { background: #f5f7fa; overflow-y: auto; height: calc(100vh - 60px); }
+
+/* 汉堡菜单按钮（仅移动端显示） */
+.hamburger-btn {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 8px 6px;
+  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+}
+.hamburger-btn:hover { background: #f0f2f5; }
+.hbar {
+  display: block;
+  height: 2px;
+  background: #606266;
+  border-radius: 1px;
+}
+.hamburger-btn:hover .hbar { background: #409eff; }
+
+/* 移动端 Drawer */
+.mobile-drawer :deep(.el-drawer__body) { padding: 0; background: #fff; }
+.drawer-logo {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  color: #303133;
+  font-size: 16px;
+  font-weight: 600;
+  border-bottom: 1px solid #ebeef5;
+  cursor: pointer;
+}
+.drawer-menu { border-right: none !important; }
+.drawer-menu :deep(.el-menu-item) {
+  height: 44px; line-height: 44px; font-size: 14px;
+  border-bottom: 1px solid #f2f2f2; margin: 0; padding: 0 20px !important;
+}
+.drawer-menu :deep(.el-menu-item:last-child) { border-bottom: none; }
+.drawer-menu :deep(.el-menu-item:hover) { background-color: #f5f7fa !important; }
+.drawer-menu :deep(.el-menu-item.is-active) { color: #409eff !important; background-color: #ecf5ff !important; }
+
+@media (max-width: 768px) {
+  .aside { display: none; }
+  .desktop-only { display: none; }
+  .hamburger-btn { display: inline-flex; }
+  .header { padding: 0 12px; height: 52px; }
+  .header-left { gap: 8px; }
+  .main-content { height: calc(100vh - 52px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .nickname { max-width: 80px; font-size: 13px; }
+}
 </style>

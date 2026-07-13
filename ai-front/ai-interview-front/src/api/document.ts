@@ -1,4 +1,4 @@
-import { get, post, del } from '@/utils/request'
+import { get, post, put, del } from '@/utils/request'
 import type { Page, DocumentVO, AnalyzeJdVO, AnalyzeResumeVO } from './types'
 
 export function uploadDocument(file: File, title?: string) {
@@ -23,4 +23,7 @@ export function analyzeJd(content: string) {
 }
 export function analyzeResume(documentId: number) {
   return post<AnalyzeResumeVO>(`/knowledge-base/documents/${documentId}/analyze`)
+}
+export function retryDocument(id: number) {
+  return put<void>(`/knowledge-base/documents/${id}/retry`)
 }

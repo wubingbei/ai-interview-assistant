@@ -22,12 +22,6 @@
           <div class="card-text"><h3>AI题库</h3><p>批量生成针对性面试题</p></div>
         </div>
       </el-card>
-      <el-card class="quick-card" shadow="hover" @click="$router.push('/qa')">
-        <div class="card-inner">
-          <el-icon :size="36" color="#f56c6c"><Comment /></el-icon>
-          <div class="card-text"><h3>智能问答</h3><p>基于知识库的RAG问答</p></div>
-        </div>
-      </el-card>
     </div>
 
     <el-card class="section-card">
@@ -37,7 +31,7 @@
           <el-button type="primary" link @click="$router.push('/interview')">查看全部</el-button>
         </div>
       </template>
-      <el-table :data="interviews" v-loading="loading" empty-text="暂无面试记录">
+      <el-table :data="interviews" v-loading="loading" empty-text="暂无面试记录" class="desktop-table">
         <el-table-column prop="jdTitle" label="岗位名称" min-width="180" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
@@ -58,13 +52,30 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 移动端：面试卡片列表 -->
+      <div class="interview-mobile-list" v-if="interviews.length > 0">
+        <div v-for="item in interviews" :key="item.id" class="interview-mobile-item"
+          @click="$router.push(item.status === 0 ? `/interview/${item.id}` : `/interview/${item.id}/review`)">
+          <div class="im-left">
+            <div class="im-title">{{ item.jdTitle }}</div>
+            <div class="im-meta">
+              <span><el-tag :type="item.status === 0 ? 'warning' : 'success'" size="small">{{ item.status === 0 ? '进行中' : '已结束' }}</el-tag></span>
+              <span>{{ item.questionCount }}题</span>
+              <span>{{ formatTime(item.createdTime) }}</span>
+            </div>
+          </div>
+          <div class="im-score" :style="{ color: item.totalScore >= 80 ? '#67c23a' : item.totalScore >= 60 ? '#e6a23c' : '#f56c6c' }">{{ item.totalScore }}</div>
+        </div>
+      </div>
+      <div v-else-if="!loading" class="interview-mobile-list" style="text-align:center;color:#909399;padding:20px">暂无面试记录</div>
     </el-card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { DocumentAdd, ChatLineSquare, Collection, Comment } from '@element-plus/icons-vue'
+import { DocumentAdd, ChatLineSquare, Collection } from '@element-plus/icons-vue'
 import { listInterviews } from '@/api/interview'
 import type { InterviewListItemVO } from '@/api/types'
 
@@ -92,4 +103,29 @@ onMounted(async () => {
 .card-text p { font-size: 13px; color: #909399; }
 .section-card { margin-top: 20px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
+
+/* 移动端：表格隐藏，用卡片列表替代 */
+@media (max-width: 768px) {
+  .quick-card:hover { transform: none; }
+  .card-inner { gap: 12px; }
+  .card-text h3 { font-size: 15px; }
+  .card-text p { font-size: 12px; }
+  .section-card { margin-top: 14px; }
+
+  /* 最近面试 → 卡片列表 */
+  .interview-mobile-list { display: flex; flex-direction: column; gap: 10px; }
+  .interview-mobile-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+    background: #fafafa;
+    border-radius: 8px;
+    border-left: 3px solid #409eff;
+  }
+  .im-left { flex: 1; min-width: 0; }
+  .im-title { font-size: 14px; font-weight: 600; color: #303133; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .im-meta { font-size: 12px; color: #909399; display: flex; gap: 10px; }
+  .im-score { font-size: 20px; font-weight: 700; color: #409eff; flex-shrink: 0; margin-left: 8px; }
+}
 </style>

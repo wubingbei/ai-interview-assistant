@@ -36,7 +36,7 @@
         <div class="result-section" v-if="scoreResult.suggestion"><h4>💡 改进建议</h4><MarkdownRenderer :text="scoreResult.suggestion" /></div>
         <div style="display:flex;gap:12px;align-items:center">
           <el-button type="primary" :loading="nextLoading" @click="handleNextQuestion">{{ nextQuestion ? '下一题 →' : '查看总结' }}</el-button>
-          <el-button v-if="currentQuestion && savedChatIds.has(currentQuestion.chatId)" type="info" plain disabled>已保存</el-button>
+          <el-button v-if="currentQuestion && savedChatIds.includes(currentQuestion.chatId)" type="info" plain disabled>已保存</el-button>
           <el-button v-else :loading="savingChatId === currentQuestion?.chatId" @click="handleSaveCurrent">保存到题库</el-button>
         </div>
       </el-card>
@@ -324,7 +324,7 @@ async function handleNextQuestion() {
   else loadDetail()
 }
 
-const savedChatIds = ref(new Set<number>())
+const savedChatIds = ref<number[]>([])
 const savingChatId = ref<number | null>(null)
 const savingAll = ref(false)
 
@@ -333,7 +333,7 @@ async function handleSaveCurrent() {
   savingChatId.value = currentQuestion.value.chatId
   try {
     await saveFromInterview(currentQuestion.value.chatId)
-    savedChatIds.value.add(currentQuestion.value.chatId)
+    savedChatIds.value.push(currentQuestion.value.chatId)
     ElMessage.success('已保存到题库')
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingChatId.value = null }
@@ -344,7 +344,7 @@ async function handleSaveAll() {
   try {
     const saved = await saveAllFromInterview(recordId)
     // 全部标记为已保存
-    detail.value?.chats.forEach(c => { if (c.userAnswer) savedChatIds.value.add(c.id) })
+    detail.value?.chats.forEach(c => { if (c.userAnswer) savedChatIds.value.push(c.id) })
     ElMessage.success(`已保存 ${saved} 道题到题库`)
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingAll.value = false }
@@ -395,4 +395,19 @@ onMounted(loadDetail)
 .summary-score { text-align: center; font-size: 18px; color: #606266; }
 .big-score { font-size: 36px; font-weight: 700; color: #409eff; }
 .summary-text { padding: 0 12px; }
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .session-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .session-header h2 { font-size: 18px; }
+  .question-header { flex-wrap: wrap; gap: 8px; }
+  .question-text { font-size: 15px; }
+  .score-ring { width: 80px; height: 80px; font-size: 26px; }
+  .finish-box { max-width: 100%; }
+  .big-score { font-size: 28px; }
+  .result-card .el-button { width: 100%; }
+  /* 按钮在移动端纵向排列 */
+  .result-card > div:last-child { flex-wrap: wrap; }
+  .finish-box .el-button { flex: 1; min-width: 0; }
+}
 </style>

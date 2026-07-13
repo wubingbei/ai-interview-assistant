@@ -27,7 +27,7 @@
           <el-tag :type="typeMap[chat.questionType] || 'info'" effect="dark" size="large">{{ typeName[chat.questionType] || chat.questionType }}</el-tag>
           <span class="chat-index">第 {{ idx + 1 }} 题</span>
           <span v-if="chat.singleScore != null" class="chat-score" :class="scoreClass(chat.singleScore)">{{ chat.singleScore }} 分</span>
-          <el-button v-if="chat.userAnswer && savedChatIds.has(chat.id)" type="info" size="small" plain disabled style="margin-left: auto">
+          <el-button v-if="chat.userAnswer && savedChatIds.includes(chat.id)" type="info" size="small" plain disabled style="margin-left: auto">
             已保存
           </el-button>
           <el-button v-else-if="chat.userAnswer" type="primary" size="small" plain :loading="savingChatId === chat.id" @click.stop="handleSaveToBank(chat.id)" style="margin-left: auto">
@@ -63,14 +63,23 @@ const typeName: Record<string, string> = { tech: '技术能力', project: '项�
 function scoreClass(s: number) { if (s >= 80) return 'score-high'; if (s >= 60) return 'score-mid'; return 'score-low' }
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
 
-// 单题保存到题库
-const savedChatIds = ref(new Set<number>())
+// 单题保存到题库（状态持久化到 localStorage，切换页面不丢失）
+const SAVED_KEY = `saved_chats_${recordId}`
+const savedChatIds = ref<number[]>(JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'))
 const savingChatId = ref<number | null>(null)
+
+function persistSaved() {
+  localStorage.setItem(SAVED_KEY, JSON.stringify(savedChatIds.value))
+}
+
 async function handleSaveToBank(chatId: number) {
   savingChatId.value = chatId
   try {
     await saveFromInterview(chatId)
-    savedChatIds.value.add(chatId)
+    if (!savedChatIds.value.includes(chatId)) {
+      savedChatIds.value.push(chatId)
+      persistSaved()
+    }
     ElMessage.success('已保存到题库')
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingChatId.value = null }
@@ -83,7 +92,12 @@ async function handleSaveAll() {
   try {
     const saved = await saveAllFromInterview(recordId)
     // 全部标记为已保存
-    detail.value?.chats.forEach(c => { if (c.userAnswer) savedChatIds.value.add(c.id) })
+    detail.value?.chats.forEach(c => {
+      if (c.userAnswer && !savedChatIds.value.includes(c.id)) {
+        savedChatIds.value.push(c.id)
+      }
+    })
+    persistSaved()
     ElMessage.success(`已保存 ${saved} 道题到题库`)
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingAll.value = false }
@@ -99,7 +113,7 @@ onMounted(async () => { detail.value = await getInterviewDetail(recordId) })
 .chat-list { display: flex; flex-direction: column; gap: 16px; }
 .chat-item { border-left: 4px solid #409eff; }
 .chat-item.is-unanswered { border-left-color: #e6a23c; }
-.chat-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.chat-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .chat-index { color: #909399; font-size: 14px; }
 .chat-score { margin-left: auto; font-size: 18px; font-weight: 700; }
 .score-high { color: #67c23a; } .score-mid { color: #e6a23c; } .score-low { color: #f56c6c; }
@@ -107,4 +121,17 @@ onMounted(async () => { detail.value = await getInterviewDetail(recordId) })
 .chat-section:last-child { margin-bottom: 0; }
 .chat-section h4 { margin-bottom: 6px; font-size: 14px; color: #303133; }
 .content-text { color: #606266; line-height: 1.8; white-space: pre-wrap; }
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .summary-card { margin-bottom: 14px; }
+  .summary-text { padding: 12px; }
+  .chat-header { gap: 8px; }
+  .chat-header .el-tag { font-size: 12px; }
+  .chat-index { font-size: 12px; }
+  .chat-score { font-size: 16px; }
+  .chat-header .el-button { margin-left: 0 !important; width: 100%; margin-top: 8px; }
+  .detail-descriptions :deep(.el-descriptions__body) { display: block; }
+  .detail-descriptions :deep(.el-descriptions__table) { display: block; }
+}
 </style>

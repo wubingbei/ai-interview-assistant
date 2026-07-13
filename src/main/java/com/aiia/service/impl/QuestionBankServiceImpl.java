@@ -15,6 +15,7 @@ import com.aiia.mapper.InterviewRecordMapper;
 import com.aiia.mapper.QuestionBankMapper;
 import com.aiia.response.ResultCode;
 import com.aiia.service.AiInvoker;
+import com.aiia.service.PromptTemplateService;
 import com.aiia.service.QuestionBankService;
 import com.aiia.service.RagService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -44,6 +45,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
     private final InterviewChatMapper chatMapper;
     private final AiInvoker aiInvoker;
     private final RagService ragService;
+    private final PromptTemplateService promptTemplateService;
     private final ObjectMapper objectMapper;
     private static final String[] DEFAULT_TYPES = PromptTemplates.QUESTION_TYPES;
     private static final int DOCUMENT_CHUNK_SAMPLE_SIZE = 8;
@@ -171,7 +173,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
             throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
         }
 
-        String prompt = String.format(PromptTemplates.REGENERATE_ANSWER_PROMPT,
+        String prompt = String.format(promptTemplateService.get("REGENERATE_ANSWER_PROMPT"),
                 qb.getJdTitle(), qb.getQuestion());
 
         try {
@@ -332,7 +334,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
                                        int count, String[] types) {
         String typeInstruction = buildTypeInstruction(types, count);
 
-        return String.format(PromptTemplates.QUESTION_BANK_GENERATE_PROMPT,
+        return String.format(promptTemplateService.get("QUESTION_BANK_GENERATE_PROMPT"),
                 count, count, typeInstruction, jdTitle, jdContent, resumeContext);
     }
 

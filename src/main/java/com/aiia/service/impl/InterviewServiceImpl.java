@@ -13,6 +13,7 @@ import com.aiia.mapper.InterviewResumeMapper;
 import com.aiia.response.ResultCode;
 import com.aiia.service.AiInvoker;
 import com.aiia.service.InterviewService;
+import com.aiia.service.PromptTemplateService;
 import com.aiia.service.RagService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -46,6 +47,7 @@ public class InterviewServiceImpl implements InterviewService {
     private final DocumentMapper documentMapper;
     private final AiInvoker aiInvoker;
     private final RagService ragService;
+    private final PromptTemplateService promptTemplateService;
     private final ObjectMapper objectMapper;
 
     private static final int DEFAULT_MAX_QUESTIONS = 5;
@@ -59,10 +61,8 @@ public class InterviewServiceImpl implements InterviewService {
         Long documentId = request.getDocumentId();
         int questionCount = Math.max(1, Math.min(
                 request.getQuestionCount() != null ? request.getQuestionCount() : DEFAULT_MAX_QUESTIONS, 10));
-
         // 校验简历归属
         validateDocumentOwnership(documentId, userId);
-
         // 创建面试记录
         InterviewRecord record = new InterviewRecord();
         record.setUserId(userId);
@@ -73,7 +73,6 @@ public class InterviewServiceImpl implements InterviewService {
         record.setTotalScore(0);
         recordMapper.insert(record);
         Long recordId = record.getId();
-
         // 绑定简历
         InterviewResume resume = new InterviewResume();
         resume.setRecordId(recordId);
@@ -318,7 +317,7 @@ public class InterviewServiceImpl implements InterviewService {
      * 流式 AI 评分：边生成边推送，完成后解析并保存
      */
     private void streamScore(InterviewRecord record, InterviewChat chat, String resumeContext, SseEmitter emitter) {
-        String prompt = String.format(PromptTemplates.SCORE_ANSWER_PROMPT,
+        String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
                 record.getJdTitle(), record.getJdContent(), resumeContext, chat.getAiQuestion(), chat.getUserAnswer());
 
         StringBuilder fullResponse = new StringBuilder();
@@ -481,14 +480,14 @@ public class InterviewServiceImpl implements InterviewService {
         String prompt;
         if (questionIndex == 0) {
             // 首题：使用基本 prompt
-            prompt = String.format(PromptTemplates.INTERVIEW_QUESTION_PROMPT,
+            prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_PROMPT"),
                     questionIndex + 1, totalCount, typeLabel, jdTitle, jdContent, resumeContext);
         } else {
             // 后续题目：注入历史对话 + 自适应策略
             // 注: buildConversationContext/getAnsweredChats 需要 recordId，
             // 但 generateQuestion 签名不含 recordId。在 submitAnswer 中注入上下文。
             // 此处保留基本 prompt，自适应由 submitAnswer 中直接构建。
-            prompt = String.format(PromptTemplates.INTERVIEW_QUESTION_ADAPTIVE_PROMPT,
+            prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_ADAPTIVE_PROMPT"),
                     questionIndex + 1, totalCount, typeLabel,
                     "", "",  // 由调用方在 submitAnswer 中直接注入
                     jdTitle, jdContent, resumeContext);
@@ -516,7 +515,7 @@ public class InterviewServiceImpl implements InterviewService {
         String history = buildConversationContext(answered);
         String strategy = buildAdaptiveInstruction(answered, questionIndex);
 
-        String prompt = String.format(PromptTemplates.INTERVIEW_QUESTION_ADAPTIVE_PROMPT,
+        String prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_ADAPTIVE_PROMPT"),
                 questionIndex + 1, totalCount, typeLabel,
                 history, strategy,
                 jdTitle, jdContent, resumeContext);
@@ -593,7 +592,7 @@ public class InterviewServiceImpl implements InterviewService {
      * AI 打分（使用 Structured Output，LLM 直接输出 JSON 映射到 ScoreResult）
      */
     private ScoreResult scoreAnswer(String jdTitle, String jdContent, String resumeContext, String question, String userAnswer) {
-        String prompt = String.format(PromptTemplates.SCORE_ANSWER_PROMPT,
+        String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
                 jdTitle, jdContent, resumeContext, question, userAnswer);
 
         try {
@@ -627,7 +626,7 @@ public class InterviewServiceImpl implements InterviewService {
 
         int avgScore = scoredCount > 0 ? totalScore / scoredCount : 0;
 
-        String prompt = String.format(PromptTemplates.INTERVIEW_SUMMARY_PROMPT,
+        String prompt = String.format(promptTemplateService.get("INTERVIEW_SUMMARY_PROMPT"),
                 jdTitle, jdContent, qaBuilder.toString(), avgScore);
 
         try {

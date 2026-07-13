@@ -2,7 +2,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
 const service = axios.create({
-  baseURL: '/api',
+  baseURL: '/aiia-api',
   timeout: 30000
 })
 
@@ -33,7 +33,7 @@ service.interceptors.response.use(
     if (status === 401) {
       localStorage.removeItem('token')
       ElMessage.error('登录已过期，请重新登录')
-      window.location.href = '/login'
+      window.location.href = '/aiia/login'
     } else if (status === 500) {
       ElMessage.error('服务器内部错误')
     } else {

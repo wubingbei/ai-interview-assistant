@@ -16,7 +16,7 @@
         </el-radio-group>
       </div>
 
-      <el-table :data="questions" v-loading="loading" empty-text="暂无题目，请先生成">
+      <el-table :data="questions" v-loading="loading" empty-text="暂无题目，请先生成" class="desktop-table">
         <el-table-column label="类型" width="100">
           <template #default="{ row }"><el-tag :type="typeMap[row.questionType] || 'info'" size="small">{{ typeName[row.questionType] || row.questionType }}</el-tag></template>
         </el-table-column>
@@ -38,6 +38,34 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 移动端：题目卡片列表 -->
+      <div class="mobile-card-list" v-if="questions.length > 0">
+        <div v-for="q in questions" :key="q.id" class="mobile-card-item" @click="showDetail(q.id)">
+          <div class="mc-row">
+            <span class="mc-label">类型</span>
+            <span class="mc-value"><el-tag :type="typeMap[q.questionType] || 'info'" size="small">{{ typeName[q.questionType] || q.questionType }}</el-tag></span>
+          </div>
+          <div class="mc-row">
+            <span class="mc-label">难度</span>
+            <span class="mc-value">
+              <el-rate :model-value="q.difficulty" :max="3" disabled show-score :colors="['#67c23a', '#e6a23c', '#f56c6c']" style="height:18px" />
+            </span>
+          </div>
+          <div class="mc-row">
+            <span class="mc-label">问题</span>
+            <span class="mc-value text-ellipsis-2">{{ q.question }}</span>
+          </div>
+          <div class="mc-row"><span class="mc-label">来源</span><span class="mc-value">{{ q.jdTitle }}</span></div>
+          <div class="mc-row"><span class="mc-label">时间</span><span class="mc-value">{{ formatTime(q.createdTime) }}</span></div>
+          <div class="mc-actions">
+            <el-button type="primary" size="small" @click.stop="showDetail(q.id)">详情</el-button>
+            <el-button type="success" size="small" :loading="regeneratingId === q.id" @click.stop="handleRegenerate(q.id)">重生成</el-button>
+            <el-button type="danger" size="small" @click.stop="handleDelete(q.id)">删除</el-button>
+          </div>
+        </div>
+      </div>
+      <div v-if="questions.length === 0 && !loading" class="mobile-empty">暂无题目，请先生成</div>
 
       <el-pagination v-if="total > 0" v-model:current-page="page" :page-size="size" :total="total"
         layout="total, prev, pager, next" style="margin-top: 16px; justify-content: flex-end" @change="loadData" />
@@ -159,4 +187,15 @@ onMounted(async () => {
 
 <style scoped>
 .filter-bar { margin-bottom: 16px; }
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .filter-bar :deep(.el-radio-group) { display: flex; flex-wrap: wrap; }
+  .filter-bar :deep(.el-radio-button) { font-size: 12px; }
+  .filter-bar :deep(.el-radio-button__inner) { padding: 6px 10px; }
+
+  /* 生成弹窗：el-row 堆叠 */
+  :deep(.el-dialog) .el-row { display: block; }
+  :deep(.el-dialog) .el-col { width: 100% !important; max-width: 100% !important; flex: none !important; margin-bottom: 12px; }
+}
 </style>

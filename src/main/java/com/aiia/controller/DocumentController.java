@@ -15,7 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/knowledge-base")
 @RequiredArgsConstructor
-public class DocumentController {
+public class   DocumentController {
 
     private final DocumentService documentService;
     private final HttpServletRequest request;
@@ -65,5 +65,12 @@ public class DocumentController {
     @PostMapping("/documents/{id}/analyze")
     public Result<AnalyzeResumeVO> analyzeResume(@PathVariable Long id) {
         return Result.ok(documentService.analyzeResume(id, getUserId()));
+    }
+
+    /** 重试失败的文档处理 */
+    @PutMapping("/documents/{id}/retry")
+    public Result<Void> retry(@PathVariable Long id) {
+        documentService.retryDocument(id, getUserId());
+        return Result.ok();
     }
 }

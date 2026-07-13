@@ -1,5 +1,8 @@
 package com.aiia.constant;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * AI 提示词模板常量类
  * <p>
@@ -194,9 +197,14 @@ public final class PromptTemplates {
               "phone": "电话",
               "education": "最高学历",
               "skills": ["技能1", "技能2"],
-              "experiences": [{"company":"公司","position":"职位","duration":"时间段","description":"描述"}],
-              "projects": [{"name":"项目名","role":"角色","description":"描述"}]
+              "experiences": [{"company":"公司名称","position":"职位","duration":"在职时间段","description":"工作职责和成果"}],
+              "projects": [{"name":"项目名称","role":"担任角色","description":"项目描述和技术亮点"}]
             }
+            重要区分规则：
+            - "experiences" 是工作经历，指在不同公司/雇主任职的经历，每段对应一个雇主公司
+            - "projects" 是项目经历，指具体参与过的项目或产品（可能在同一家公司内参与多个项目）
+            - 不要把项目经历（如"XX系统开发"、"XX平台搭建"）放入 experiences，也不要把工作经历放入 projects
+            - 如果简历中某段描述没有明确公司名，只描述了项目内容，应归入 projects 而非 experiences
             缺失字段填空字符串。简历内容：
             %s""";
 
@@ -275,4 +283,54 @@ public final class PromptTemplates {
             %s
 
             请选出最相关的 %d 个文档编号（只输出数字和逗号）：""";
+
+    // ==================== 入库模板注册表（DB 存储 + 兜底） ====================
+
+    /**
+     * 需入库管理的 9 个 LLM 提示词：name（即常量名）→ 默认内容。
+     * <p>
+     * 供 {@code PromptTemplateServiceImpl} 启动播种，以及库中缺失/异常时的运行期兜底。
+     * 修改提示词请改数据库 {@code prompt_template} 表，此处仅作默认值来源。
+     * </p>
+     */
+    public static Map<String, String> defaultLlmTemplates() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("INTERVIEW_QUESTION_PROMPT", INTERVIEW_QUESTION_PROMPT);
+        m.put("INTERVIEW_QUESTION_ADAPTIVE_PROMPT", INTERVIEW_QUESTION_ADAPTIVE_PROMPT);
+        m.put("SCORE_ANSWER_PROMPT", SCORE_ANSWER_PROMPT);
+        m.put("INTERVIEW_SUMMARY_PROMPT", INTERVIEW_SUMMARY_PROMPT);
+        m.put("JD_ANALYZE_PROMPT", JD_ANALYZE_PROMPT);
+        m.put("RESUME_ANALYZE_PROMPT", RESUME_ANALYZE_PROMPT);
+        m.put("QUESTION_BANK_GENERATE_PROMPT", QUESTION_BANK_GENERATE_PROMPT);
+        m.put("REGENERATE_ANSWER_PROMPT", REGENERATE_ANSWER_PROMPT);
+        m.put("RERANKER_PROMPT", RERANKER_PROMPT);
+        return m;
+    }
+
+    /**
+     * 各模板的用途 + 参数顺序说明，写入 {@code prompt_template.description}，
+     * 方便直接在数据库里编辑时对照 {@code %s/%d} 的填充顺序。
+     */
+    public static Map<String, String> defaultDescriptions() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("INTERVIEW_QUESTION_PROMPT",
+                "面试首题生成。参数顺序：题号, 总题数, 类型标签, 岗位名称, 岗位JD, 简历上下文");
+        m.put("INTERVIEW_QUESTION_ADAPTIVE_PROMPT",
+                "面试自适应出题（带对话记忆）。参数顺序：题号, 总题数, 类型标签, 历史对话, 自适应策略, 岗位名称, 岗位JD, 简历上下文");
+        m.put("SCORE_ANSWER_PROMPT",
+                "回答评分。参数顺序：岗位名称, 岗位JD, 简历背景, 面试问题, 候选人回答");
+        m.put("INTERVIEW_SUMMARY_PROMPT",
+                "面试总结。参数顺序：岗位名称, 岗位JD, 问答记录（调用另传的平均分参数模板未引用）");
+        m.put("JD_ANALYZE_PROMPT",
+                "JD 结构化解析。参数顺序：JD内容");
+        m.put("RESUME_ANALYZE_PROMPT",
+                "简历结构化解析。参数顺序：简历文本（≤8000字）");
+        m.put("QUESTION_BANK_GENERATE_PROMPT",
+                "题库批量生成。参数顺序：题数, 题数, 类型分配指令, 岗位名称, 岗位JD, 简历背景");
+        m.put("REGENERATE_ANSWER_PROMPT",
+                "重新生成标准答案。参数顺序：岗位名称, 面试问题");
+        m.put("RERANKER_PROMPT",
+                "RAG LLM 重排序。调用传参：查询, 待选文档, TopK");
+        return m;
+    }
 }

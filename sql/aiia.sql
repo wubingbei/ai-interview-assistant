@@ -176,4 +176,20 @@ CREATE TABLE `user`  (
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '用户表' ROW_FORMAT = Dynamic;
 
+-- ----------------------------
+-- Table structure for prompt_template
+-- ----------------------------
+DROP TABLE IF EXISTS `prompt_template`;
+CREATE TABLE `prompt_template`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板唯一标识，对应代码常量名',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板正文（保留 %s/%d 占位符）',
+  `description` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '用途 + 参数顺序说明',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除：0未删，1已删',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_name`(`name` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'LLM 提示词模板（默认值由应用启动时自动灌入）' ROW_FORMAT = Dynamic;
+
 SET FOREIGN_KEY_CHECKS = 1;

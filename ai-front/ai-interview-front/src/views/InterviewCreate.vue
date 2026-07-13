@@ -106,4 +106,10 @@ async function handleCreate() {
 
 <style scoped>
 .create-card { max-width: 750px; }
+
+@media (max-width: 768px) {
+  .create-card { max-width: 100%; }
+  .create-card :deep(.el-slider) { max-width: 100% !important; }
+  .create-card :deep(.el-form-item:last-child) .el-button { width: 100%; margin-bottom: 8px; margin-left: 0 !important; }
+}
 </style>

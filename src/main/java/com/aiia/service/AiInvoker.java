@@ -1,17 +1,10 @@
 package com.aiia.service;
 
 import com.aiia.exception.BusinessException;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.retry.support.RetryTemplate;
-import org.springframework.stereotype.Service;
+import org.springframework.ai.content.Media;
 import reactor.core.publisher.Flux;
 
-import java.util.function.Supplier;
+import java.util.List;
 
 /**
  * LLM 调用统一包装器 —— 提供重试 + 熔断能力。
@@ -20,14 +13,7 @@ import java.util.function.Supplier;
  * 自动获得指数退避重试（最多3次）和独立熔断保护。
  * </p>
  */
-@Slf4j
-@Service
-@RequiredArgsConstructor
-public class AiInvoker {
-
-    private final ChatClient chatClient;
-    private final RetryTemplate llmRetryTemplate;
-    private final CircuitBreakerRegistry cbRegistry;
+public interface AiInvoker {
 
     /**
      * 调用 LLM 并返回文本，自动重试+熔断。
@@ -37,12 +23,7 @@ public class AiInvoker {
      * @return LLM 返回的文本
      * @throws BusinessException 重试耗尽或熔断打开时抛出
      */
-    public String call(String prompt, String operationName) {
-        return executeWithResilience(
-                () -> chatClient.prompt().user(prompt).call().content(),
-                operationName
-        );
-    }
+    String call(String prompt, String operationName);
 
     /**
      * 调用 LLM 并返回结构化实体，自动重试+熔断。
@@ -53,12 +34,7 @@ public class AiInvoker {
      * @return 反序列化后的实体
      * @throws BusinessException 重试耗尽或熔断打开时抛出
      */
-    public <T> T callEntity(String prompt, Class<T> entityType, String operationName) {
-        return executeWithResilience(
-                () -> chatClient.prompt().user(prompt).call().entity(entityType),
-                operationName
-        );
-    }
+    <T> T callEntity(String prompt, Class<T> entityType, String operationName);
 
     /**
      * 流式调用 LLM（熔断保护，不重试——流式场景下重试会导致客户端收到重复数据）
@@ -67,42 +43,15 @@ public class AiInvoker {
      * @param operationName 操作名称
      * @return 流式响应 Flux
      */
-    public Flux<String> stream(String prompt, String operationName) {
-        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
-        try {
-            return cb.executeSupplier(() ->
-                    chatClient.prompt().user(prompt).stream().content()
-            );
-        } catch (CallNotPermittedException e) {
-            log.error("LLM 熔断 [{}]，拒绝流式调用", operationName);
-            return Flux.error(new BusinessException(5002, "AI 服务暂时不可用，请稍后重试"));
-        }
-    }
+    Flux<String> stream(String prompt, String operationName);
 
-    // ---------- 内部实现 ----------
-
-    private <T> T executeWithResilience(Supplier<T> llmCall, String operationName) {
-        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
-
-        try {
-            return cb.executeSupplier(() ->
-                    llmRetryTemplate.execute(ctx -> {
-                        int attempt = ctx.getRetryCount() + 1;
-                        if (ctx.getRetryCount() > 0) {
-                            log.warn("LLM 重试 [{}] 第 {} 次", operationName, attempt);
-                        }
-                        return llmCall.get();
-                    })
-            );
-        } catch (CallNotPermittedException e) {
-            log.error("LLM 熔断 [{}]，拒绝调用", operationName);
-            throw new BusinessException(5002, "AI 服务暂时不可用，请稍后重试");
-        } catch (BusinessException e) {
-            // 业务异常不包装，直接抛出（也不触发重试）
-            throw e;
-        } catch (Exception e) {
-            log.error("LLM 调用失败 [{}]，重试已耗尽", operationName, e);
-            throw new BusinessException(5002, "AI 服务调用失败: " + e.getMessage());
-        }
-    }
+    /**
+     * 多模态调用 LLM（文本 + 图片），只熔断不重试。
+     *
+     * @param textPrompt    文本提示词
+     * @param mediaList     图片列表（空或 null 时退化为纯文本调用）
+     * @param operationName 操作名称
+     * @return LLM 返回的文本
+     */
+    String callMultimodal(String textPrompt, List<Media> mediaList, String operationName);
 }

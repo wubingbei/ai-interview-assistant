@@ -32,4 +32,7 @@ public interface DocumentService {
 
     /** 异步处理文档内容（由MQ消费者调用） */
     void processDocumentContent(DocumentProcessMessage message);
+
+    /** 重试失败的文档处理 */
+    void retryDocument(Long id, Long userId);
 }

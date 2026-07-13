@@ -9,31 +9,56 @@
     </div>
 
     <el-card>
-      <el-table :data="documents" v-loading="loading" empty-text="暂无简历，请上传">
-        <el-table-column prop="title" label="标题" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="fileName" label="文件名" min-width="200" show-overflow-tooltip />
-        <el-table-column label="类型" width="80">
+      <el-table :data="documents" v-loading="loading" empty-text="暂无简历，请上传" class="desktop-table">
+        <el-table-column prop="title" label="标题" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="fileName" label="文件名" min-width="160" show-overflow-tooltip />
+        <el-table-column label="类型" width="70">
           <template #default="{ row }"><el-tag size="small">{{ row.fileType.toUpperCase() }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="大小" width="100">
+        <el-table-column label="大小" width="85">
           <template #default="{ row }">{{ formatSize(row.fileSize) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="statusMap[row.status]?.type || 'info'" size="small">{{ statusMap[row.status]?.text || '未知' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="chunkCount" label="切片数" width="80" />
-        <el-table-column prop="createdTime" label="上传时间" width="170">
+        <el-table-column prop="chunkCount" label="切片数" width="70" />
+        <el-table-column prop="createdTime" label="上传时间" width="150">
           <template #default="{ row }">{{ formatTime(row.createdTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="200">
           <template #default="{ row }">
+            <el-button v-if="row.status === 3" type="warning" size="small" :icon="Refresh" link @click="handleRetry(row.id)">重试</el-button>
             <el-button v-if="row.status === 2" type="primary" size="small" link @click="handleAnalyzeResume(row.id)">解析</el-button>
             <el-button type="danger" size="small" link @click="handleDelete(row.id)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 移动端：文档卡片列表 -->
+      <div class="mobile-card-list" v-if="documents.length > 0">
+        <div v-for="doc in documents" :key="doc.id" class="mobile-card-item">
+          <div class="mc-row"><span class="mc-label">标题</span><span class="mc-value">{{ doc.title }}</span></div>
+          <div class="mc-row"><span class="mc-label">文件</span><span class="mc-value">{{ doc.fileName }}</span></div>
+          <div class="mc-row">
+            <span class="mc-label">信息</span>
+            <span class="mc-value">
+              <el-tag size="small">{{ doc.fileType.toUpperCase() }}</el-tag>
+              {{ formatSize(doc.fileSize) }}
+              <el-tag :type="statusMap[doc.status]?.type || 'info'" size="small" style="margin-left:4px">{{ statusMap[doc.status]?.text || '未知' }}</el-tag>
+            </span>
+          </div>
+          <div class="mc-row"><span class="mc-label">切片</span><span class="mc-value">{{ doc.chunkCount }}</span></div>
+          <div class="mc-row"><span class="mc-label">时间</span><span class="mc-value">{{ formatTime(doc.createdTime) }}</span></div>
+          <div class="mc-actions">
+            <el-button v-if="doc.status === 3" type="warning" size="small" @click="handleRetry(doc.id)">重试</el-button>
+            <el-button v-if="doc.status === 2" type="primary" size="small" @click="handleAnalyzeResume(doc.id)">解析</el-button>
+            <el-button type="danger" size="small" @click="handleDelete(doc.id)">删除</el-button>
+          </div>
+        </div>
+      </div>
+      <div v-if="documents.length === 0 && !loading" class="mobile-empty">暂无简历，请上传</div>
       <el-pagination
         v-if="total > 0" v-model:current-page="page" :page-size="size" :total="total"
         layout="total, prev, pager, next" style="margin-top: 16px; justify-content: flex-end" @change="loadData"
@@ -108,7 +133,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Edit, UploadFilled } from '@element-plus/icons-vue'
+import { Upload, Edit, UploadFilled, Refresh } from '@element-plus/icons-vue'
 import * as docApi from '@/api/document'
 import type { DocumentVO, AnalyzeResumeVO } from '@/api/types'
 
@@ -215,6 +240,17 @@ async function handleAnalyzeResume(documentId: number) {
   try {
     resumeResult.value = await docApi.analyzeResume(documentId)
     resumeResultVisible.value = true
+  } finally { loading.value = false }
+}
+
+// 重试失败的文档
+async function handleRetry(id: number) {
+  loading.value = true
+  try {
+    await docApi.retryDocument(id)
+    ElMessage.success('已重新提交处理，请等待...')
+    loadData()
+    startPolling()
   } finally { loading.value = false }
 }
 

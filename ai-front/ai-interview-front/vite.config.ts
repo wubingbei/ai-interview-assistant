@@ -4,6 +4,7 @@ import { resolve } from 'path'
 
 export default defineConfig({
   plugins: [vue()],
+  base: '/aiia/',
   resolve: {
     alias: {
       // 配置 @ 等价于 src 文件夹
@@ -13,9 +14,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': {
+      '/aiia-api': {
         target: 'http://127.0.0.1:8082',
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/aiia-api/, '/api')
       }
     }
   }

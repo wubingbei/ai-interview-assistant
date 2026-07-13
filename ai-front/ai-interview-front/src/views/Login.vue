@@ -205,6 +205,7 @@ async function handleRegister() {
 }
 .login-card {
   width: 420px;
+  max-width: calc(100vw - 32px);
   padding: 40px;
   background: #fff;
   border-radius: 12px;
@@ -221,4 +222,20 @@ async function handleRegister() {
 .code-row { display: flex; align-items: center; }
 .code-row .el-input { flex: 1; }
 .submit-btn { width: 100%; height: 44px; font-size: 16px; margin-top: 8px; }
+
+@media (max-width: 768px) {
+  .login-card {
+    width: 100%;
+    max-width: 100%;
+    padding: 28px 20px;
+    border-radius: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .login-header h1 { font-size: 24px; }
+  .code-row { flex-direction: column; gap: 10px; }
+  .code-row .el-button { width: 100%; margin-left: 0 !important; }
+}
 </style>
