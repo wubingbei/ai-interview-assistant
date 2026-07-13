@@ -48,6 +48,14 @@ ai-front/nginx-*/logs/
 # 操作系统临时文件
 Thumbs.db
 .DS_Store
+
+# AI 助手工具目录
+.codebuddy/
+.workbuddy/
+
+# 本地 Markdown 文件
+*.md
+!README.md
 *.swp
 *.swo
 *~
