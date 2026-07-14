@@ -11,7 +11,6 @@
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="tech">技术能力</el-radio-button>
           <el-radio-button value="project">项目经验</el-radio-button>
-          <el-radio-button value="behavior">行为素质</el-radio-button>
           <el-radio-button value="textbook">基础理论</el-radio-button>
         </el-radio-group>
       </div>
@@ -83,7 +82,7 @@
         <el-form-item label="岗位JD" prop="jdContent"><el-input v-model="genForm.jdContent" type="textarea" :rows="5" placeholder="粘贴JD内容" /></el-form-item>
         <el-row :gutter="20">
           <el-col :span="12"><el-form-item label="题目数量"><el-input-number v-model="genForm.questionCount" :min="1" :max="10" /></el-form-item></el-col>
-          <el-col :span="12"><el-form-item label="题目类型"><el-checkbox-group v-model="genForm.types"><el-checkbox label="tech">技术</el-checkbox><el-checkbox label="project">项目</el-checkbox><el-checkbox label="behavior">行为</el-checkbox><el-checkbox label="textbook">基础理论</el-checkbox></el-checkbox-group></el-form-item></el-col>
+          <el-col :span="12"><el-form-item label="题目类型"><el-checkbox-group v-model="genForm.types"><el-checkbox label="tech">技术</el-checkbox><el-checkbox label="project">项目</el-checkbox><el-checkbox label="textbook">基础理论</el-checkbox></el-checkbox-group></el-form-item></el-col>
         </el-row>
       </el-form>
       <template #footer>
@@ -122,8 +121,8 @@ const loading = ref(false)
 const page = ref(1); const size = ref(20); const total = ref(0)
 const filterType = ref('')
 
-const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning', textbook: 'info' }
-const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质', textbook: '基础理论' }
+const typeMap: Record<string, string> = { tech: 'primary', project: 'success', textbook: 'info' }
+const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', textbook: '基础理论' }
 
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
 

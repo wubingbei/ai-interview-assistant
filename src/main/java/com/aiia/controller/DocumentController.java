@@ -55,12 +55,6 @@ public class   DocumentController {
         return Result.ok();
     }
 
-    /** AI 解析 JD */
-    @PostMapping("/jd/analyze")
-    public Result<AnalyzeJdVO> analyzeJd(@Valid @RequestBody AnalyzeJdRequest req) {
-        return Result.ok(documentService.analyzeJd(req.getContent()));
-    }
-
     /** AI 解析简历 */
     @PostMapping("/documents/{id}/analyze")
     public Result<AnalyzeResumeVO> analyzeResume(@PathVariable Long id) {

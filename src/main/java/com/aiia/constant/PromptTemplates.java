@@ -40,16 +40,15 @@ public final class PromptTemplates {
     public static final String TYPE_BEHAVIOR = "behavior";
     public static final String TYPE_TEXTBOOK = "textbook";
 
-    public static final String[] QUESTION_TYPES = {TYPE_TECH, TYPE_PROJECT, TYPE_BEHAVIOR, TYPE_TEXTBOOK};
+    public static final String[] QUESTION_TYPES = {TYPE_TECH, TYPE_PROJECT, TYPE_TEXTBOOK};
 
     /** 根据类型标识返回中文标签 */
     public static String questionTypeLabel(String type) {
         return switch (type) {
             case TYPE_TECH -> "技术能力";
             case TYPE_PROJECT -> "项目经验";
-            case TYPE_BEHAVIOR -> "行为素质（软技能/团队协作/解决问题）";
             case TYPE_TEXTBOOK -> "基础理论（计算机基础/八股文）";
-            default -> "行为素质（软技能/团队协作/解决问题）";
+            default -> "综合能力";
         };
     }
 
@@ -81,9 +80,9 @@ public final class PromptTemplates {
             你是一位资深面试官。请生成第%d个面试问题（共%d题），本题类型为：%s。
             要求：
             1. 严格基于候选人简历中已列出的技术栈、项目经历、技能出题，不要超出简历范围
-            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，行为素质类基于团队协作和项目角色，基础理论类基于简历中的技能考查理论深度
+            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，基础理论类基于简历中的技能考查理论深度
             3. 难度逐步递增，第1题偏基础，后面逐渐深入
-            4. 问题简洁明了，控制在100字以内
+            4. 问题简洁明了，控制在150字以内
             5. 只输出问题本身，不加任何前缀编号
             6. 问题尽量覆盖简历项目内容，可以不按顺序提问
 
@@ -98,9 +97,9 @@ public final class PromptTemplates {
             你是一位资深面试官。请生成第%d个面试问题（共%d题），本题类型为：%s。
             要求：
             1. 严格基于候选人简历中已列出的技术栈、项目经历、技能出题，不要超出简历范围
-            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，行为素质类基于团队协作和项目角色，基础理论类基于简历中的技能考查理论深度
+            2. 技术能力类问题基于简历中的技术栈和实际开发经验，项目经验类基于简历中的项目经历，基础理论类基于简历中的技能考查理论深度
             3. 难度逐步递增，第1题偏基础，后面逐渐深入
-            4. 问题简洁明了，控制在100字以内
+            4. 问题简洁明了，控制在150字以内
             5. 只输出问题本身，不加任何前缀编号
             6. 问题尽量覆盖简历项目内容，可以不按顺序提问
             7. 参考【面试历史对话】中已问过的问题，不要与之前的问题重复或高度相似
@@ -170,22 +169,6 @@ public final class PromptTemplates {
         return "面试共" + questionCount + "题，综合得分" + avgScore + "分。";
     }
 
-    // ==================== 文档 - JD 解析 ====================
-
-    /** JD 解析 prompt，参数：jdContent */
-    public static final String JD_ANALYZE_PROMPT = """
-            你是一位资深HR。请解析以下岗位JD，按JSON格式输出（不要markdown代码块）：
-            {
-              "jobTitle": "岗位名称",
-              "responsibilities": ["职责1", "职责2"],
-              "techRequirements": ["技术1", "技术2"],
-              "experienceRequirements": ["经验要求1"],
-              "softSkills": ["软技能1"]
-            }
-
-            JD内容：
-            %s""";
-
     // ==================== 文档 - 简历解析 ====================
 
     /** 简历解析 prompt，参数：resumeText（已截断至8000字符以内） */
@@ -216,16 +199,15 @@ public final class PromptTemplates {
             要求：
             1. 输出纯JSON数组格式，不要markdown代码块（不要```json），不要任何额外文字说明
             2. 数组中每个元素是一个JSON对象，包含以下字段：
-               - "type": 题目类型，值为 "tech"(技术能力)、"project"(项目经验)、"behavior"(行为素质) 或 "textbook"(基础理论)
+               - "type": 题目类型，值为 "tech"(技术能力)、"project"(项目经验) 或 "textbook"(基础理论)
                - "difficulty": 难度等级，整数1-3（1简单、2中等、3困难），%d题中约1/3为简单、1/3为中等、1/3为困难
-               - "question": 面试问题文本，简洁明了，控制在30字以内
-               - "standardAnswer": 理想回答，按STAR格式书写，控制在150字以内（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
+               - "question": 面试问题文本，简洁明了，控制在100字以内
+               - "standardAnswer": 理想回答，按STAR格式书写，控制在300字以内（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
             3. %s
             4. 严格基于候选人简历中已列出的技术栈和项目经历出题，不要超出简历范围
             5. 技术类问题应考查简历中具体技术栈的深度理解和实际应用
             6. 项目类问题应围绕简历中的实际项目考查难点、架构设计、团队协作等
-            7. 行为类问题应基于简历中的职位和经验考查沟通能力、解决问题、学习能力等
-            8. 基础理论类问题应严格基于简历和JD中的技术栈出题，不要引入简历中未提及的技术
+            7. 基础理论类问题应严格基于简历和JD中的技术栈出题，不要引入简历中未提及的技术
             9. 问题和标准答案均使用中文
             10. 务必输出合法JSON，字段名和字符串值使用双引号，不要有注释或尾逗号
 
@@ -240,10 +222,8 @@ public final class PromptTemplates {
 
     /** 构建类型分配指令 */
     public static String buildTypeInstruction(String[] types, int count) {
-        if (types.length >= 4) {
-            return "生成" + count + "题，类型按 tech、project、behavior、textbook 循环分配";
-        } else if (types.length == 3) {
-            return "生成" + count + "题，类型按 " + types[0] + "、" + types[1] + "、" + types[2] + " 循环分配";
+        if (types.length >= 3) {
+            return "生成" + count + "题，类型按 tech、project、textbook 循环分配";
         } else if (types.length == 2) {
             return "生成" + count + "题，类型按 " + types[0] + "、" + types[1] + " 交替分配";
         } else {
@@ -257,9 +237,9 @@ public final class PromptTemplates {
     public static final String REGENERATE_ANSWER_PROMPT = """
             你是一位资深面试官。请为以下面试问题生成一个优秀的理想回答。
             要求：
-            1. 严格按STAR格式书写（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
+            1. 按STAR格式书写（S:情境描述 T:任务目标 A:行动步骤 R:预期结果）
             2. 使用中文
-            3. 答案简洁精炼，控制在150字以内
+            3. 答案简洁精炼，控制在3000字以内
             4. 只输出标准答案本身，不要任何额外说明、编号或markdown格式
 
             【岗位名称】%s
@@ -299,7 +279,6 @@ public final class PromptTemplates {
         m.put("INTERVIEW_QUESTION_ADAPTIVE_PROMPT", INTERVIEW_QUESTION_ADAPTIVE_PROMPT);
         m.put("SCORE_ANSWER_PROMPT", SCORE_ANSWER_PROMPT);
         m.put("INTERVIEW_SUMMARY_PROMPT", INTERVIEW_SUMMARY_PROMPT);
-        m.put("JD_ANALYZE_PROMPT", JD_ANALYZE_PROMPT);
         m.put("RESUME_ANALYZE_PROMPT", RESUME_ANALYZE_PROMPT);
         m.put("QUESTION_BANK_GENERATE_PROMPT", QUESTION_BANK_GENERATE_PROMPT);
         m.put("REGENERATE_ANSWER_PROMPT", REGENERATE_ANSWER_PROMPT);
@@ -321,8 +300,6 @@ public final class PromptTemplates {
                 "回答评分。参数顺序：岗位名称, 岗位JD, 简历背景, 面试问题, 候选人回答");
         m.put("INTERVIEW_SUMMARY_PROMPT",
                 "面试总结。参数顺序：岗位名称, 岗位JD, 问答记录（调用另传的平均分参数模板未引用）");
-        m.put("JD_ANALYZE_PROMPT",
-                "JD 结构化解析。参数顺序：JD内容");
         m.put("RESUME_ANALYZE_PROMPT",
                 "简历结构化解析。参数顺序：简历文本（≤8000字）");
         m.put("QUESTION_BANK_GENERATE_PROMPT",

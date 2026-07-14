@@ -8,7 +8,6 @@
         </el-form-item>
         <el-form-item label="岗位JD" prop="jdContent">
           <el-input v-model="form.jdContent" type="textarea" :rows="6" placeholder="请粘贴岗位JD详细描述" />
-          <el-button type="primary" link style="margin-top: 8px" @click="jdAnalyzeVisible = true">使用AI解析JD</el-button>
         </el-form-item>
         <el-form-item label="选择简历" prop="documentId">
           <el-select v-model="form.documentId" placeholder="请选择一份已处理的简历" style="width: 100%">
@@ -28,18 +27,6 @@
       </el-form>
     </el-card>
 
-    <!-- AI解析JD弹窗 -->
-    <el-dialog v-model="jdAnalyzeVisible" title="AI 解析JD" width="600px" destroy-on-close>
-      <el-input v-model="jdText" type="textarea" :rows="6" placeholder="请粘贴岗位JD文本" />
-      <div v-if="jdResult" style="margin-top:16px;padding:16px;background:#f5f7fa;border-radius:8px">
-        <p><strong>识别岗位：</strong>{{ jdResult.jobTitle }}</p>
-        <div v-if="jdResult.techRequirements.length"><strong>技术要求：</strong><el-space wrap style="margin-top:4px"><el-tag v-for="t in jdResult.techRequirements" :key="t" size="small">{{ t }}</el-tag></el-space></div>
-      </div>
-      <template #footer>
-        <el-button @click="jdAnalyzeVisible = false">取消</el-button>
-        <el-button type="primary" :loading="analyzing" @click="handleAnalyzeAndFill">解析并填充</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -48,9 +35,9 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import { analyzeJd, listDocuments } from '@/api/document'
+import { listDocuments } from '@/api/document'
 import { createInterview } from '@/api/interview'
-import type { DocumentVO, AnalyzeJdVO } from '@/api/types'
+import type { DocumentVO } from '@/api/types'
 
 const router = useRouter()
 const formRef = ref<FormInstance>()
@@ -70,24 +57,6 @@ onMounted(async () => {
   const res = await listDocuments(1, 50)
   docs.value = res.records.filter((d: DocumentVO) => d.status === 2)
 })
-
-const jdAnalyzeVisible = ref(false)
-const jdText = ref('')
-const analyzing = ref(false)
-const jdResult = ref<AnalyzeJdVO | null>(null)
-
-async function handleAnalyzeAndFill() {
-  if (!jdText.value.trim()) { ElMessage.warning('请输入JD内容'); return }
-  analyzing.value = true
-  try {
-    const result = await analyzeJd(jdText.value)
-    jdResult.value = result
-    if (result.jobTitle) form.jdTitle = result.jobTitle
-    form.jdContent = jdText.value
-    jdAnalyzeVisible.value = false
-    ElMessage.success('已解析并填充JD')
-  } finally { analyzing.value = false }
-}
 
 async function handleCreate() {
   const valid = await formRef.value?.validate().catch(() => false)

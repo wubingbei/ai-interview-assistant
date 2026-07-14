@@ -1,6 +1,6 @@
 <template>
   <div class="page-container">
-    <div class="page-header"><h2 class="page-title">面试回顾</h2><el-button @click="$router.push('/interview')">返回列表</el-button></div>
+    <div class="page-header"><h2 class="page-title">面试回顾</h2><div style="display:flex;gap:8px"><el-button type="success" :icon="Printer" :loading="exporting" @click="handleExportPdf">导出PDF</el-button><el-button @click="$router.push('/interview')">返回列表</el-button></div></div>
 
     <el-card v-if="detail" class="summary-card">
       <el-descriptions :column="3" border>
@@ -48,7 +48,8 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getInterviewDetail } from '@/api/interview'
+import { Printer } from '@element-plus/icons-vue'
+import { getInterviewDetail, exportPdf } from '@/api/interview'
 import { saveFromInterview, saveAllFromInterview } from '@/api/questionBank'
 import type { InterviewDetailVO } from '@/api/types'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
@@ -57,8 +58,8 @@ const route = useRoute()
 const recordId = Number(route.params.id)
 const detail = ref<InterviewDetailVO | null>(null)
 
-const typeMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning', textbook: 'info' }
-const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质', textbook: '基础理论' }
+const typeMap: Record<string, string> = { tech: 'primary', project: 'success', textbook: 'info' }
+const typeName: Record<string, string> = { tech: '技术能力', project: '项目经验', textbook: '基础理论' }
 
 function scoreClass(s: number) { if (s >= 80) return 'score-high'; if (s >= 60) return 'score-mid'; return 'score-low' }
 function formatTime(t: string) { return t ? t.replace('T', ' ').substring(0, 19) : '' }
@@ -101,6 +102,18 @@ async function handleSaveAll() {
     ElMessage.success(`已保存 ${saved} 道题到题库`)
   } catch { /* 错误已在拦截器处理 */ }
   finally { savingAll.value = false }
+}
+
+// PDF 导出
+const exporting = ref(false)
+async function handleExportPdf() {
+  exporting.value = true
+  try {
+    await exportPdf(recordId)
+    ElMessage.success('PDF 报告导出成功')
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : 'PDF 导出失败')
+  } finally { exporting.value = false }
 }
 
 onMounted(async () => { detail.value = await getInterviewDetail(recordId) })

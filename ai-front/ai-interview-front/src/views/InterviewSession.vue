@@ -101,8 +101,8 @@ const scoreResult = ref<AnswerResultVO | null>(null)
 const nextQuestion = ref<NextQuestionVO | null>(null)
 const summary = ref<AnswerResultVO | null>(null)
 
-const typeTagMap: Record<string, string> = { tech: 'primary', project: 'success', behavior: 'warning', textbook: 'info' }
-const typeNameMap: Record<string, string> = { tech: '技术能力', project: '项目经验', behavior: '行为素质', textbook: '基础理论' }
+const typeTagMap: Record<string, string> = { tech: 'primary', project: 'success', textbook: 'info' }
+const typeNameMap: Record<string, string> = { tech: '技术能力', project: '项目经验', textbook: '基础理论' }
 
 const scoreClass = computed(() => {
   const s = scoreResult.value?.score || 0

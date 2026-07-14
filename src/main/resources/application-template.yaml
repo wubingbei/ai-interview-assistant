@@ -29,18 +29,6 @@ spring:
           model: ${EMBEDDING_MODEL:text-embedding-v3}
           # 向量维度（可选，默认 1024）
           dimensions: ${EMBEDDING_DIMENSIONS:1024}
-    vectorstore:
-      milvus:
-        client:
-          host: ${MILVUS_HOST:localhost}
-          port: ${MILVUS_PORT:19530}
-        databaseName: ai_interview_assistant
-        collectionName: rag_knowledge
-        embeddingDimension: 1024
-        indexType: IVF_FLAT
-        metricType: COSINE
-        initialize-schema: true
-
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/aiia?serverTimezone=Asia/Shanghai&useSSL=true&useUnicode=true&characterEncoding=utf-8&zeroDateTimeBehavior=convertToNull&transformedBitIsBoolean=true&tinyInt1isBit=false&allowPublicKeyRetrieval=true&allowMultiQueries=true&useServerPrepStmts=false

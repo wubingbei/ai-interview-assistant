@@ -77,18 +77,6 @@ export interface PasteTextRequest {
   content: string
 }
 
-export interface AnalyzeJdRequest {
-  content: string
-}
-
-export interface AnalyzeJdVO {
-  jobTitle: string
-  responsibilities: string[]
-  techRequirements: string[]
-  experienceRequirements: string[]
-  softSkills: string[]
-}
-
 export interface AnalyzeResumeVO {
   name: string
   email: string

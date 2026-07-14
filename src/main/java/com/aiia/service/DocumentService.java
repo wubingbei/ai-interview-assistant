@@ -1,6 +1,5 @@
 package com.aiia.service;
 
-import com.aiia.dto.AnalyzeJdVO;
 import com.aiia.dto.AnalyzeResumeVO;
 import com.aiia.dto.DocumentProcessMessage;
 import com.aiia.dto.DocumentVO;
@@ -23,9 +22,6 @@ public interface DocumentService {
 
     /** 删除文档 */
     void deleteDocument(Long id, Long userId);
-
-    /** AI 解析 JD 为结构化数据 */
-    AnalyzeJdVO analyzeJd(String jdContent);
 
     /** AI 解析简历为结构化数据 */
     AnalyzeResumeVO analyzeResume(Long documentId, Long userId);

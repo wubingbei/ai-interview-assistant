@@ -3,12 +3,14 @@ package com.aiia.controller;
 import com.aiia.dto.*;
 import com.aiia.response.Result;
 import com.aiia.service.InterviewService;
+import com.aiia.service.PdfExportService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -22,6 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class InterviewController {
 
     private final InterviewService interviewService;
+    private final PdfExportService pdfExportService;
     private final HttpServletRequest request;
 
     /**
@@ -79,6 +82,22 @@ public class InterviewController {
         Long userId = (Long) request.getAttribute("userId");
         Page<InterviewListItemVO> result = interviewService.listInterviews(page, size, userId);
         return Result.ok(result);
+    }
+
+    /**
+     * 导出面试评估 PDF 报告
+     */
+    @GetMapping("/{recordId}/export-pdf")
+    public ResponseEntity<byte[]> exportPdf(@PathVariable Long recordId) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("导出面试PDF: recordId={}, userId={}", recordId, userId);
+        byte[] pdfBytes = pdfExportService.exportInterviewReport(recordId, userId);
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"interview-report-" + recordId + ".pdf\"")
+                .header("Cache-Control", "no-cache, no-store, must-revalidate")
+                .contentType(MediaType.APPLICATION_PDF)
+                .contentLength(pdfBytes.length)
+                .body(pdfBytes);
     }
 
     /**

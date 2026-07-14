@@ -1,7 +1,6 @@
 package com.aiia.service.impl;
 
 import com.aiia.config.RabbitMQConfig;
-import com.aiia.dto.AnalyzeJdVO;
 import com.aiia.dto.AnalyzeResumeVO;
 import com.aiia.dto.DocumentProcessMessage;
 import com.aiia.dto.DocumentVO;
@@ -371,28 +370,6 @@ public class DocumentServiceImpl implements DocumentService {
         documentMapper.deleteById(id);
         try { Files.deleteIfExists(Paths.get(document.getFilePath())); }
         catch (IOException e) { log.warn("文件删除失败: {}", document.getFilePath()); }
-    }
-
-    // ==================== AI 解析 JD ====================
-
-    @Override
-    public AnalyzeJdVO analyzeJd(String jdContent) {
-        String prompt = promptTemplateService.get("JD_ANALYZE_PROMPT").formatted(jdContent);
-
-        try {
-            String response = aiInvoker.call(prompt, "analyzeJd");
-            JsonNode node = objectMapper.readTree(extractJson(response));
-            return AnalyzeJdVO.builder()
-                    .jobTitle(node.has("jobTitle") ? node.get("jobTitle").asText() : "")
-                    .responsibilities(readList(node, "responsibilities"))
-                    .techRequirements(readList(node, "techRequirements"))
-                    .experienceRequirements(readList(node, "experienceRequirements"))
-                    .softSkills(readList(node, "softSkills"))
-                    .build();
-        } catch (Exception e) {
-            log.error("JD解析失败", e);
-            throw new BusinessException(ResultCode.LLM_ERROR, "JD解析失败: " + e.getMessage());
-        }
     }
 
     /**

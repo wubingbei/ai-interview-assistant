@@ -1,5 +1,5 @@
 import { get, post, put, del } from '@/utils/request'
-import type { Page, DocumentVO, AnalyzeJdVO, AnalyzeResumeVO } from './types'
+import type { Page, DocumentVO, AnalyzeResumeVO } from './types'
 
 export function uploadDocument(file: File, title?: string) {
   const form = new FormData()
@@ -17,9 +17,6 @@ export function listDocuments(page: number = 1, size: number = 10) {
 }
 export function deleteDocument(id: number) {
   return del<void>(`/knowledge-base/documents/${id}`)
-}
-export function analyzeJd(content: string) {
-  return post<AnalyzeJdVO>('/knowledge-base/jd/analyze', { content })
 }
 export function analyzeResume(documentId: number) {
   return post<AnalyzeResumeVO>(`/knowledge-base/documents/${documentId}/analyze`)
