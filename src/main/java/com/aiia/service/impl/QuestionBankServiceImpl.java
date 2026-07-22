@@ -2,6 +2,7 @@ package com.aiia.service.impl;
 
 import com.aiia.constant.PromptTemplates;
 import com.aiia.dto.GenerateQuestionRequest;
+import com.aiia.dto.ParsedQuestion;
 import com.aiia.dto.QuestionVO;
 import com.aiia.entity.Chunk;
 import com.aiia.entity.QuestionBank;
@@ -9,17 +10,18 @@ import com.aiia.entity.InterviewChat;
 import com.aiia.entity.InterviewRecord;
 import com.aiia.exception.BusinessException;
 import com.aiia.mapper.ChunkMapper;
-import com.aiia.mapper.DocumentMapper;
 import com.aiia.mapper.InterviewChatMapper;
 import com.aiia.mapper.InterviewRecordMapper;
 import com.aiia.mapper.QuestionBankMapper;
 import com.aiia.response.ResultCode;
 import com.aiia.service.AiInvoker;
+import com.aiia.service.DocumentService;
 import com.aiia.service.PromptTemplateService;
 import com.aiia.service.QuestionBankService;
 import com.aiia.service.RagService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aiia.utils.JsonParseUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -39,12 +41,12 @@ import java.util.List;
 public class QuestionBankServiceImpl implements QuestionBankService {
 
     private final QuestionBankMapper questionBankMapper;
-    private final DocumentMapper documentMapper;
     private final ChunkMapper chunkMapper;
     private final InterviewRecordMapper recordMapper;
     private final InterviewChatMapper chatMapper;
     private final AiInvoker aiInvoker;
     private final RagService ragService;
+    private final DocumentService documentService;
     private final PromptTemplateService promptTemplateService;
     private final ObjectMapper objectMapper;
     private static final String[] DEFAULT_TYPES = PromptTemplates.QUESTION_TYPES;
@@ -59,7 +61,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
                 request.getQuestionCount() != null ? request.getQuestionCount() : 5, 10));
 
         // 校验简历归属
-        validateDocumentOwnership(request.getDocumentId(), userId);
+        documentService.validateOwnership(request.getDocumentId(), userId);
 
         // 确定题目类型
         List<String> types = (request.getTypes() != null && !request.getTypes().isEmpty())
@@ -95,10 +97,10 @@ public class QuestionBankServiceImpl implements QuestionBankService {
         for (ParsedQuestion pq : parsed) {
             QuestionBank qb = new QuestionBank();
             qb.setUserId(userId);
-            qb.setQuestionType(pq.type);
-            qb.setQuestion(pq.question);
-            qb.setStandardAnswer(pq.standardAnswer);
-            qb.setDifficulty(pq.difficulty);
+            qb.setQuestionType(pq.type());
+            qb.setQuestion(pq.question());
+            qb.setStandardAnswer(pq.standardAnswer());
+            qb.setDifficulty(pq.difficulty());
             qb.setJdTitle(request.getJdTitle());
             qb.setJdContent(request.getJdContent());
             questionBankMapper.insert(qb);
@@ -276,22 +278,6 @@ public class QuestionBankServiceImpl implements QuestionBankService {
     // ==================== 私有工具方法 ====================
 
     /**
-     * 校验文档归属（复用自 InterviewServiceImpl）
-     */
-    private void validateDocumentOwnership(Long documentId, Long userId) {
-        com.aiia.entity.Document doc = documentMapper.selectById(documentId);
-        if (doc == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "简历文档不存在");
-        }
-        if (!doc.getUserId().equals(userId)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "无权使用此简历");
-        }
-        if (doc.getStatus() != 2) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "简历尚未处理完成，无法使用");
-        }
-    }
-
-    /**
      * 构建简历上下文：JD 有意义时走 RAG 混合检索，JD 为空时直接从文档分片采样。
      * 避免 JD 为空导致向量检索无结果 → LLM 无米下锅返回空数组。
      */
@@ -356,7 +342,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
 
         // 第2层：提取 [...] 后重试
         if (root == null) {
-            String extracted = extractJsonArray(response);
+            String extracted = JsonParseUtils.extractJsonArray(response);
             if (extracted != null) {
                 root = parseJsonArray(extracted);
             }
@@ -407,32 +393,7 @@ public class QuestionBankServiceImpl implements QuestionBankService {
      * 尝试将字符串解析为 JSON 数组节点
      */
     private JsonNode parseJsonArray(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        try {
-            JsonNode node = objectMapper.readTree(text.trim());
-            if (node.isArray()) {
-                return node;
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
-    }
-
-    /**
-     * 从文本中提取 JSON 数组（第一个 [ 到最后一个 ]）
-     */
-    private String extractJsonArray(String text) {
-        if (text == null || text.isBlank()) {
-            return null;
-        }
-        int start = text.indexOf('[');
-        int end = text.lastIndexOf(']');
-        if (start >= 0 && end > start) {
-            return text.substring(start, end + 1);
-        }
-        return null;
+        return JsonParseUtils.parseJsonArray(text, objectMapper);
     }
 
     /**
@@ -450,7 +411,4 @@ public class QuestionBankServiceImpl implements QuestionBankService {
                 .build();
     }
 
-    // ==================== 内部记录类 ====================
-
-    private record ParsedQuestion(String type, String question, String standardAnswer, int difficulty) {}
 }

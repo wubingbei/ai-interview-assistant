@@ -30,6 +30,13 @@ public class InterviewRecord {
     /** 本场面试题目总数 */
     private Integer questionCount;
 
+    /** 面试偏好（用户自由描述，LLM自行理解） */
+    private String preference;
+
+    /** 简历全文+参考知识上下文（创建时缓存，不参与默认查询，答题时走 Redis→DB 回源） */
+    @TableField(select = false)
+    private String resumeContext;
+
     /** 本场面试综合总分 */
     private Integer totalScore;
 

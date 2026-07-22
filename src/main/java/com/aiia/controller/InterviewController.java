@@ -110,4 +110,24 @@ public class InterviewController {
         AnswerResultVO vo = interviewService.endInterview(recordId, userId);
         return Result.ok(vo);
     }
+
+    /**
+     * 轮询单题评分结果
+     */
+    @GetMapping("/chats/{chatId}/score")
+    public Result<ScoreVO> getChatScore(@PathVariable Long chatId) {
+        Long userId = (Long) request.getAttribute("userId");
+        ScoreVO vo = interviewService.getChatScore(chatId, userId);
+        return Result.ok(vo);
+    }
+
+    /**
+     * 重新评分（FAILED 状态时调用）
+     */
+    @PostMapping("/chats/{chatId}/retry-score")
+    public Result<ScoreVO> retryChatScore(@PathVariable Long chatId) {
+        Long userId = (Long) request.getAttribute("userId");
+        ScoreVO vo = interviewService.retryChatScore(chatId, userId);
+        return Result.ok(vo);
+    }
 }

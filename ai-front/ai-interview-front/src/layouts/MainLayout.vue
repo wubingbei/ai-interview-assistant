@@ -16,7 +16,8 @@
         active-text-color="#409eff"
       >
         <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
-        <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历知识库</span></el-menu-item>
+        <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历库</span></el-menu-item>
+        <el-menu-item index="/notes"><el-icon><Notebook /></el-icon><span>知识库</span></el-menu-item>
         <el-menu-item index="/interview"><el-icon><ChatLineSquare /></el-icon><span>模拟面试</span></el-menu-item>
         <el-menu-item index="/questions"><el-icon><Collection /></el-icon><span>AI题库</span></el-menu-item>
       </el-menu>
@@ -137,7 +138,8 @@
     <div class="drawer-logo" @click="mobileMenuVisible = false; $router.push('/home')">🤖 AI面试助手</div>
     <el-menu :default-active="activeMenu" router background-color="#fff" text-color="#303133" active-text-color="#409eff" class="drawer-menu" @select="mobileMenuVisible = false">
       <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
-      <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历知识库</span></el-menu-item>
+      <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历库</span></el-menu-item>
+      <el-menu-item index="/notes"><el-icon><Notebook /></el-icon><span>知识库</span></el-menu-item>
       <el-menu-item index="/interview"><el-icon><ChatLineSquare /></el-icon><span>模拟面试</span></el-menu-item>
       <el-menu-item index="/questions"><el-icon><Collection /></el-icon><span>AI题库</span></el-menu-item>
     </el-menu>
@@ -150,7 +152,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
-  HomeFilled, Document, ChatLineSquare, Collection,
+  HomeFilled, Document, Notebook, ChatLineSquare, Collection,
   Fold, Expand, ArrowDown, SwitchButton, User, Delete, WarningFilled
 } from '@element-plus/icons-vue'
 import { getProfile, updateProfile, changePassword, deleteAccount } from '@/api/user'
@@ -165,6 +167,7 @@ const mobileMenuVisible = ref(false)
 const activeMenu = computed(() => {
   const path = route.path
   if (path.startsWith('/interview')) return '/interview'
+  if (path.startsWith('/notes')) return '/notes'
   return path
 })
 const currentTitle = computed(() => route.meta?.title as string || '')

@@ -232,7 +232,7 @@ public class RagServiceImpl implements RagService {
         for (int i = 0; i < candidates.size(); i++) {
             String text = candidates.get(i).getText();
             if (text == null) text = "";
-            if (text.length() > 200) text = text.substring(0, 200) + "...";  // 截断至200字符，控制prompt长度
+            if (text.length() > 200) text = com.aiia.utils.TextUtils.truncate(text, 200);
             sb.append("[").append(i).append("] ").append(text).append("\n");
         }
         // 3. 格式化 Prompt 并调用 LLM

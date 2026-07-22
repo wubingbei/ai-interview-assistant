@@ -1,6 +1,7 @@
 package com.aiia.service.impl;
 
 import com.aiia.constant.PromptTemplates;
+import com.aiia.dto.AskRequest;
 import com.aiia.dto.AskResponse;
 import com.aiia.exception.BusinessException;
 import com.aiia.mapper.DocumentMapper;
@@ -21,9 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -36,26 +35,37 @@ public class QaServiceImpl implements QaService {
     private final DocumentMapper documentMapper;
 
     @Override
-    public AskResponse ask(String question) {
+    public AskResponse ask(String question, List<AskRequest.HistoryEntry> history) {
         // 混合检索获取文档
         List<Document> retrievedDocs = ragService.search(question);
         log.info("混合检索: question={}, 命中={}", question, retrievedDocs.size());
 
-        // 构建 RAG prompt：检索结果作为知识库上下文
-        String prompt;
-        if (retrievedDocs.isEmpty()) {
-            prompt = question;
-        } else {
-            StringBuilder ctx = new StringBuilder("请根据以下知识库内容回答用户问题，不要编造知识库中没有的信息：\n\n");
-            for (int i = 0; i < retrievedDocs.size(); i++) {
-                String text = retrievedDocs.get(i).getText();
-                ctx.append("【参考资料").append(i + 1).append("】\n").append(text).append("\n\n");
+        // 构建 RAG prompt：对话历史 + 检索结果 + 用户问题
+        StringBuilder prompt = new StringBuilder();
+
+        // 0. 注入对话历史（多轮记忆）
+        if (history != null && !history.isEmpty()) {
+            prompt.append("【对话历史】\n");
+            for (AskRequest.HistoryEntry h : history) {
+                prompt.append("用户：").append(h.getQuestion()).append("\n");
+                prompt.append("AI：").append(h.getAnswer() != null ? h.getAnswer() : "（无回答）").append("\n\n");
             }
-            ctx.append("【用户问题】\n").append(question);
-            prompt = ctx.toString();
+            prompt.append("请基于以上对话历史理解上下文，结合知识库内容回答后续问题。\n\n");
         }
 
-        String answer = aiInvoker.call(prompt, "qaAsk");
+        // 1. 知识库检索结果
+        if (retrievedDocs.isEmpty()) {
+            prompt.append("【用户问题】\n").append(question);
+        } else {
+            prompt.append("请根据以下知识库内容回答用户问题，不要编造知识库中没有的信息：\n\n");
+            for (int i = 0; i < retrievedDocs.size(); i++) {
+                String text = retrievedDocs.get(i).getText();
+                prompt.append("【参考资料").append(i + 1).append("】\n").append(text).append("\n\n");
+            }
+            prompt.append("【用户问题】\n").append(question);
+        }
+
+        String answer = aiInvoker.call(prompt.toString(), "qaAsk");
         List<AskResponse.Source> sources = buildSources(retrievedDocs);
 
         return AskResponse.builder().question(question).answer(answer).sources(sources).build();
@@ -158,25 +168,50 @@ public class QaServiceImpl implements QaService {
     }
 
     private List<AskResponse.Source> buildSources(List<Document> retrievedDocs) {
+        // 第一遍：收集所有 documentId（去重）
+        Set<Long> docIds = new LinkedHashSet<>();
+        Map<String, Long> vectorIdToDocId = new HashMap<>();
+        for (Document doc : retrievedDocs) {
+            String vectorId = doc.getId();
+            if (vectorId != null && vectorId.contains("_")) {
+                try {
+                    Long documentId = Long.parseLong(vectorId.split("_", 2)[0]);
+                    docIds.add(documentId);
+                    vectorIdToDocId.put(vectorId, documentId);
+                } catch (NumberFormatException e) {
+                    log.warn("无法解析vector_id: {}", vectorId);
+                }
+            }
+        }
+
+        // 批量查询，构建 id → 文件名映射
+        Map<Long, String> idToFileName = new HashMap<>();
+        if (!docIds.isEmpty()) {
+            List<com.aiia.entity.Document> docs = documentMapper.selectByIds(new ArrayList<>(docIds));
+            for (com.aiia.entity.Document kbDoc : docs) {
+                idToFileName.put(kbDoc.getId(), kbDoc.getFileName());
+            }
+        }
+
+        // 第二遍：构建来源列表
         List<AskResponse.Source> sources = new ArrayList<>();
         for (Document doc : retrievedDocs) {
             try {
                 String vectorId = doc.getId();
-                Long documentId = null;
+                Long documentId = vectorIdToDocId.get(vectorId);
                 Integer chunkIndex = null;
                 if (vectorId != null && vectorId.contains("_")) {
-                    String[] parts = vectorId.split("_", 2);
-                    try { documentId = Long.parseLong(parts[0]); chunkIndex = Integer.parseInt(parts[1]); }
-                    catch (NumberFormatException e) { log.warn("无法解析vector_id: {}", vectorId); }
+                    try {
+                        chunkIndex = Integer.parseInt(vectorId.split("_", 2)[1]);
+                    } catch (NumberFormatException e) {
+                        log.warn("无法解析chunk_index: {}", vectorId);
+                    }
                 }
-                String fileName = PromptTemplates.UNKNOWN_DOCUMENT;
-                if (documentId != null) {
-                    com.aiia.entity.Document kbDoc = documentMapper.selectById(documentId);
-                    if (kbDoc != null) fileName = kbDoc.getFileName();
-                }
+                String fileName = documentId != null
+                        ? idToFileName.getOrDefault(documentId, PromptTemplates.UNKNOWN_DOCUMENT)
+                        : PromptTemplates.UNKNOWN_DOCUMENT;
                 String content = doc.getText();
-                String snippet = content != null && content.length() > 200
-                        ? content.substring(0, 200) + "..." : content;
+                String snippet = com.aiia.utils.TextUtils.truncate(content, 200);
                 double score = doc.getScore() != null ? doc.getScore() : 0.0;
                 sources.add(AskResponse.Source.builder().documentId(documentId).fileName(fileName)
                         .chunkIndex(chunkIndex).snippet(snippet)

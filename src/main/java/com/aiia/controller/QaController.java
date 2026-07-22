@@ -28,8 +28,9 @@ public class QaController {
      */
     @PostMapping("/ask")
     public Result<AskResponse> ask(@Valid @RequestBody AskRequest request) {
-        log.info("收到问答请求: question={}", request.getQuestion());
-        AskResponse response = qaService.ask(request.getQuestion());
+        log.info("收到问答请求: question={}, hasHistory={}", request.getQuestion(),
+                request.getHistory() != null && !request.getHistory().isEmpty());
+        AskResponse response = qaService.ask(request.getQuestion(), request.getHistory());
         return Result.ok(response);
     }
 

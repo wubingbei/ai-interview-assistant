@@ -2,36 +2,47 @@ package com.aiia.service.impl;
 
 import com.aiia.constant.PromptTemplates;
 import com.aiia.dto.*;
+import com.aiia.entity.Chunk;
 import com.aiia.entity.InterviewChat;
 import com.aiia.entity.InterviewRecord;
 import com.aiia.entity.InterviewResume;
 import com.aiia.exception.BusinessException;
-import com.aiia.mapper.DocumentMapper;
+import com.aiia.mapper.ChunkMapper;
 import com.aiia.mapper.InterviewChatMapper;
 import com.aiia.mapper.InterviewRecordMapper;
 import com.aiia.mapper.InterviewResumeMapper;
 import com.aiia.response.ResultCode;
 import com.aiia.service.AiInvoker;
+import com.aiia.service.DocumentService;
 import com.aiia.service.InterviewService;
 import com.aiia.service.PromptTemplateService;
 import com.aiia.service.RagService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aiia.utils.JsonParseUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import com.aiia.config.RabbitMQConfig;
+import com.aiia.dto.InterviewScoreMessage;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 /**
  * 模拟面试服务实现
@@ -44,11 +55,15 @@ public class InterviewServiceImpl implements InterviewService {
     private final InterviewRecordMapper recordMapper;
     private final InterviewChatMapper chatMapper;
     private final InterviewResumeMapper resumeMapper;
-    private final DocumentMapper documentMapper;
+    private final ChunkMapper chunkMapper;
     private final AiInvoker aiInvoker;
     private final RagService ragService;
     private final PromptTemplateService promptTemplateService;
+    private final DocumentService documentService;
+    private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
+    private final RabbitTemplate rabbitTemplate;
+    private final Executor sseExecutor;
 
     private static final int DEFAULT_MAX_QUESTIONS = 5;
 
@@ -62,7 +77,7 @@ public class InterviewServiceImpl implements InterviewService {
         int questionCount = Math.max(1, Math.min(
                 request.getQuestionCount() != null ? request.getQuestionCount() : DEFAULT_MAX_QUESTIONS, 10));
         // 校验简历归属
-        validateDocumentOwnership(documentId, userId);
+        documentService.validateOwnership(documentId, userId);
         // 创建面试记录
         InterviewRecord record = new InterviewRecord();
         record.setUserId(userId);
@@ -82,12 +97,20 @@ public class InterviewServiceImpl implements InterviewService {
         log.info("面试创建成功: recordId={}, userId={}, docId={}, questions={}",
                 recordId, userId, documentId, questionCount);
 
-        // 检索简历内容作为出题上下文
-        String resumeContext = ragService.retrieveContext(request.getJdContent());
+        // 构建面试上下文（全量简历 + 知识库参考），缓存到 interview_record
+        String resumeContext = buildResumeContext(documentId, request.getJdContent());
+        String preference = request.getPreference() != null ? request.getPreference() : "";
+        record.setPreference(preference);
+        record.setResumeContext(resumeContext);
+        recordMapper.updateById(record);
+
+        // 缓存 resume_context 到 Redis，答题时热读减少 DB IO（创建后即固化，无需失效策略）
+        stringRedisTemplate.opsForValue().set(
+                "interview:resume_context:" + recordId, resumeContext, Duration.ofHours(24));
 
         // 生成第一道题（技术类）
-        String firstQuestion = generateQuestion(
-                request.getJdTitle(), request.getJdContent(), resumeContext, 0, questionCount);
+        String firstQuestion = generateFirstQuestion(
+                request.getJdTitle(), request.getJdContent(), resumeContext, preference, questionCount);
         String firstType = getQuestionType(0);
 
         InterviewChat chat = new InterviewChat();
@@ -111,7 +134,6 @@ public class InterviewServiceImpl implements InterviewService {
     // ==================== 2. 提交回答 ====================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public AnswerResultVO submitAnswer(SubmitAnswerRequest request, Long userId) {
         Long recordId = request.getRecordId();
         Long chatId = request.getChatId();
@@ -130,67 +152,75 @@ public class InterviewServiceImpl implements InterviewService {
         if (chat == null || !chat.getRecordId().equals(recordId)) {
             throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
         }
-        if (chat.getUserAnswer() != null) {
+
+        // 原子保存：WHERE user_answer IS NULL 保证并发重复提交只放行一次
+        int rows = chatMapper.update(null,
+                new LambdaUpdateWrapper<InterviewChat>()
+                        .eq(InterviewChat::getId, chatId)
+                        .isNull(InterviewChat::getUserAnswer)
+                        .set(InterviewChat::getUserAnswer, request.getUserAnswer())
+                        .set(InterviewChat::getScoreStatus, InterviewChat.SCORE_STATUS_PENDING));
+        if (rows == 0) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "该题已作答");
         }
 
-        // 保存回答
-        chat.setUserAnswer(request.getUserAnswer());
-        chatMapper.updateById(chat);
-
-        // AI 打分（含简历上下文）
-        String scoreResumeContext = ragService.retrieveContext(record.getJdContent());
-        ScoreResult scoreResult = scoreAnswer(
-                record.getJdTitle(), record.getJdContent(), scoreResumeContext, chat.getAiQuestion(), request.getUserAnswer());
-
-        chat.setSingleScore(scoreResult.score);
-        chat.setStandardAnswer(scoreResult.standardAnswer);
-        chat.setSuggestion(scoreResult.suggestion);
-        chatMapper.updateById(chat);
-
-        log.info("答题评分完成: recordId={}, chatIndex={}, score={}",
-                recordId, chat.getQuestionIndex(), scoreResult.score);
-
-        // 判断是否还有下一题
-        int answeredCount = chatMapper.selectCount(
+        // 判断是否还有下一题（一次 selectList 替代两次 COUNT）
+        List<InterviewChat> allChats = chatMapper.selectList(
                 new LambdaQueryWrapper<InterviewChat>()
-                        .eq(InterviewChat::getRecordId, recordId)
-                        .isNotNull(InterviewChat::getUserAnswer)).intValue();
-        int totalChats = chatMapper.selectCount(
-                new LambdaQueryWrapper<InterviewChat>()
-                        .eq(InterviewChat::getRecordId, recordId)).intValue();
+                        .eq(InterviewChat::getRecordId, recordId));
+        int totalChats = allChats.size();
+        int answeredCount = (int) allChats.stream()
+                .filter(c -> c.getUserAnswer() != null).count();
         int maxQuestions = record.getQuestionCount() != null ? record.getQuestionCount() : DEFAULT_MAX_QUESTIONS;
-
         boolean isLastQuestion = (totalChats >= maxQuestions && answeredCount >= totalChats);
 
-        if (isLastQuestion) {
-            return finishInterview(record, recordId);
+        // 生成下一题（固定轮转，不依赖上一次得分）
+        NextQuestionVO nextQuestion = null;
+        if (!isLastQuestion) {
+            int nextIndex = totalChats;
+            String nextQ = generateNextQuestion(
+                    record.getJdTitle(), record.getJdContent(), getResumeContext(recordId),
+                    record.getPreference(), nextIndex, maxQuestions);
+            String nextType = getQuestionType(nextIndex);
+
+            InterviewChat nextChat = new InterviewChat();
+            nextChat.setRecordId(recordId);
+            nextChat.setQuestionIndex(nextIndex);
+            nextChat.setQuestionType(nextType);
+            nextChat.setAiQuestion(nextQ);
+            chatMapper.insert(nextChat);
+
+            nextQuestion = NextQuestionVO.builder()
+                    .chatId(nextChat.getId())
+                    .questionIndex(nextIndex)
+                    .questionType(nextType)
+                    .question(nextQ)
+                    .build();
         }
 
-        // 生成下一题（含对话记忆 + 自适应策略）
-        String resumeContext = ragService.retrieveContext(record.getJdContent());
-        int nextIndex = totalChats;
-        String nextQuestion = generateAdaptiveQuestion(
-                record.getJdTitle(), record.getJdContent(), resumeContext, nextIndex, maxQuestions, recordId);
-        String nextType = getQuestionType(nextIndex);
+        // 异步触发 LLM 评分：投递 RabbitMQ 持久化消息（替代 CompletableFuture）
+        final boolean finalIsLast = isLastQuestion;
+        InterviewScoreMessage msg = InterviewScoreMessage.builder()
+                .chatId(chatId).recordId(recordId).isLastQuestion(finalIsLast).build();
+        try {
+            rabbitTemplate.convertAndSend(
+                    RabbitMQConfig.INTERVIEW_SCORE_EXCHANGE,
+                    RabbitMQConfig.INTERVIEW_SCORE_ROUTING_KEY, msg);
+        } catch (Exception e) {
+            // RabbitMQ 投递失败 → 置 FAILED（前端可见，用户可手动重试）
+            chatMapper.update(null,
+                    new LambdaUpdateWrapper<InterviewChat>()
+                            .eq(InterviewChat::getId, chatId)
+                            .set(InterviewChat::getScoreStatus, InterviewChat.SCORE_STATUS_FAILED));
+            log.error("投递评分消息失败: chatId={}", chatId, e);
+        }
 
-        InterviewChat nextChat = new InterviewChat();
-        nextChat.setRecordId(recordId);
-        nextChat.setQuestionIndex(nextIndex);
-        nextChat.setQuestionType(nextType);
-        nextChat.setAiQuestion(nextQuestion);
-        chatMapper.insert(nextChat);
+        log.info("答题已提交（异步评分中）: recordId={}, chatIndex={}, isLast={}",
+                recordId, chat.getQuestionIndex(), isLastQuestion);
 
         return AnswerResultVO.builder()
-                .score(scoreResult.score)
-                .standardAnswer(scoreResult.standardAnswer)
-                .suggestion(scoreResult.suggestion)
-                .nextQuestion(NextQuestionVO.builder()
-                        .chatId(nextChat.getId())
-                        .questionIndex(nextIndex)
-                        .questionType(nextType)
-                        .question(nextQuestion)
-                        .build())
+                .scoringStatus(InterviewChat.SCORE_STATUS_PENDING)
+                .nextQuestion(nextQuestion)
                 .build();
     }
 
@@ -238,48 +268,48 @@ public class InterviewServiceImpl implements InterviewService {
                 chat.setUserAnswer(request.getUserAnswer());
                 chatMapper.updateById(chat);
 
-                // 流式评分（含简历上下文）
-                String streamResumeContext = ragService.retrieveContext(record.getJdContent());
-                streamScore(record, chat, streamResumeContext, emitter);
+                // 流式评分（Redis 热读 → DB 回源）
+                streamScore(record, chat, getResumeContext(recordId), emitter);
 
                 log.info("流式评分完成: recordId={}, chatIndex={}, score={}",
                         recordId, chat.getQuestionIndex(), chat.getSingleScore());
 
-                // 判断是否还有下一题
-                int answeredCount = chatMapper.selectCount(
+                // 判断是否还有下一题（一次 selectList 替代两次 COUNT，同时复用给 finish 路径）
+                List<InterviewChat> allChats = chatMapper.selectList(
                         new LambdaQueryWrapper<InterviewChat>()
-                                .eq(InterviewChat::getRecordId, recordId)
-                                .isNotNull(InterviewChat::getUserAnswer)).intValue();
-                int totalChats = chatMapper.selectCount(
-                        new LambdaQueryWrapper<InterviewChat>()
-                                .eq(InterviewChat::getRecordId, recordId)).intValue();
+                                .eq(InterviewChat::getRecordId, recordId));
+                int totalChats = allChats.size();
+                int answeredCount = (int) allChats.stream()
+                        .filter(c -> c.getUserAnswer() != null).count();
                 int maxQuestions = record.getQuestionCount() != null ? record.getQuestionCount() : DEFAULT_MAX_QUESTIONS;
 
                 boolean isLastQuestion = (totalChats >= maxQuestions && answeredCount >= totalChats);
 
                 if (isLastQuestion) {
-                    // 结束面试
-                    List<InterviewChat> chats = chatMapper.selectList(
-                            new LambdaQueryWrapper<InterviewChat>()
-                                    .eq(InterviewChat::getRecordId, recordId)
-                                    .orderByAsc(InterviewChat::getQuestionIndex));
-                    SummaryResult summary = generateSummary(record.getJdTitle(), record.getJdContent(), chats);
+                    // 结束面试（复用已查出的 allChats，按 questionIndex 排序）
+                    allChats.sort((a, b) -> Integer.compare(
+                            a.getQuestionIndex() != null ? a.getQuestionIndex() : 0,
+                            b.getQuestionIndex() != null ? b.getQuestionIndex() : 0));
+                    SummaryResult summary = generateSummary(record.getJdTitle(), record.getJdContent(), allChats);
                     record.setStatus(1);
-                    record.setTotalScore(summary.totalScore);
-                    record.setInterviewSummary(summary.summary);
+                    record.setTotalScore(summary.totalScore());
+                    record.setInterviewSummary(summary.summary());
                     recordMapper.updateById(record);
 
+                    // 面试结束，清理 resume_context 缓存
+                    stringRedisTemplate.delete("interview:resume_context:" + recordId);
+
                     Map<String, Object> summaryMap = Map.of(
-                            "totalScore", summary.totalScore,
-                            "interviewSummary", summary.summary
+                            "totalScore", summary.totalScore(),
+                            "interviewSummary", summary.summary()
                     );
                     sendSse(emitter, "summary", objectMapper.writeValueAsString(summaryMap));
                 } else {
-                    // 生成下一题（含对话记忆 + 自适应策略）
-                    String resumeContext = ragService.retrieveContext(record.getJdContent());
+                    // 生成下一题（对话记忆 + 自适应策略，使用缓存的简历上下文）
                     int nextIndex = totalChats;
                     String nextQuestion = generateAdaptiveQuestion(
-                            record.getJdTitle(), record.getJdContent(), resumeContext, nextIndex, maxQuestions, recordId);
+                            record.getJdTitle(), record.getJdContent(), getResumeContext(recordId),
+                            record.getPreference(), nextIndex, maxQuestions, recordId);
                     String nextType = getQuestionType(nextIndex);
 
                     InterviewChat nextChat = new InterviewChat();
@@ -310,15 +340,17 @@ public class InterviewServiceImpl implements InterviewService {
                 sendSse(emitter, "error", "系统错误: " + e.getMessage());
                 emitter.complete();
             }
-        });
+        }, sseExecutor);
     }
 
     /**
      * 流式 AI 评分：边生成边推送，完成后解析并保存
      */
     private void streamScore(InterviewRecord record, InterviewChat chat, String resumeContext, SseEmitter emitter) {
+        String prefText = buildPreferenceText(record.getPreference());
         String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
-                record.getJdTitle(), record.getJdContent(), resumeContext, chat.getAiQuestion(), chat.getUserAnswer());
+                prefText, record.getJdTitle(), record.getJdContent(), resumeContext,
+                chat.getAiQuestion(), chat.getUserAnswer());
 
         StringBuilder fullResponse = new StringBuilder();
         try {
@@ -332,16 +364,16 @@ public class InterviewServiceImpl implements InterviewService {
             ScoreResult result = parseJsonToScoreResult(text);
 
             // 保存评分结果
-            chat.setSingleScore(result.score);
-            chat.setStandardAnswer(result.standardAnswer);
-            chat.setSuggestion(result.suggestion);
+            chat.setSingleScore(result.score());
+            chat.setStandardAnswer(result.standardAnswer());
+            chat.setSuggestion(result.suggestion());
             chatMapper.updateById(chat);
 
             // 发送解析结果
             Map<String, Object> resultMap = Map.of(
-                    "score", result.score,
-                    "standardAnswer", result.standardAnswer != null ? result.standardAnswer : "",
-                    "suggestion", result.suggestion != null ? result.suggestion : ""
+                    "score", result.score(),
+                    "standardAnswer", result.standardAnswer() != null ? result.standardAnswer() : "",
+                    "suggestion", result.suggestion() != null ? result.suggestion() : ""
             );
             sendSse(emitter, "result", objectMapper.writeValueAsString(resultMap));
         } catch (BusinessException e) {
@@ -387,6 +419,7 @@ public class InterviewServiceImpl implements InterviewService {
                         .singleScore(c.getSingleScore())
                         .standardAnswer(c.getStandardAnswer())
                         .suggestion(c.getSuggestion())
+                        .scoreStatus(c.getScoreStatus())
                         .createdTime(c.getCreatedTime())
                         .build())
                 .collect(Collectors.toList());
@@ -414,21 +447,28 @@ public class InterviewServiceImpl implements InterviewService {
                         .eq(InterviewRecord::getUserId, userId)
                         .orderByDesc(InterviewRecord::getCreatedTime));
 
+        // 批量查询聊天数量，避免 N+1
+        List<Long> recordIds = result.getRecords().stream()
+                .map(InterviewRecord::getId).collect(Collectors.toList());
+        Map<Long, Integer> countMap = Map.of();
+        if (!recordIds.isEmpty()) {
+            countMap = chatMapper.countByRecordIds(recordIds).stream()
+                    .collect(Collectors.toMap(
+                            m -> ((Number) m.get("record_id")).longValue(),
+                            m -> ((Number) m.get("cnt")).intValue()));
+        }
+        final Map<Long, Integer> finalCountMap = countMap;
+
         Page<InterviewListItemVO> voPage = new Page<>(page, size, result.getTotal());
         voPage.setRecords(result.getRecords().stream()
-                .map(r -> {
-                    int count = chatMapper.selectCount(
-                            new LambdaQueryWrapper<InterviewChat>()
-                                    .eq(InterviewChat::getRecordId, r.getId())).intValue();
-                    return InterviewListItemVO.builder()
-                            .id(r.getId())
-                            .jdTitle(r.getJdTitle())
-                            .status(r.getStatus())
-                            .totalScore(r.getTotalScore())
-                            .questionCount(count)
-                            .createdTime(r.getCreatedTime())
-                            .build();
-                })
+                .map(r -> InterviewListItemVO.builder()
+                        .id(r.getId())
+                        .jdTitle(r.getJdTitle())
+                        .status(r.getStatus())
+                        .totalScore(r.getTotalScore())
+                        .questionCount(finalCountMap.getOrDefault(r.getId(), 0))
+                        .createdTime(r.getCreatedTime())
+                        .build())
                 .collect(Collectors.toList()));
         return voPage;
     }
@@ -436,7 +476,6 @@ public class InterviewServiceImpl implements InterviewService {
     // ==================== 5. 手动结束面试 ====================
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public AnswerResultVO endInterview(Long recordId, Long userId) {
         InterviewRecord record = recordMapper.selectById(recordId);
         if (record == null || !record.getUserId().equals(userId)) {
@@ -448,64 +487,117 @@ public class InterviewServiceImpl implements InterviewService {
         return finishInterview(record, recordId);
     }
 
-    // ==================== 私有方法 ====================
+    /**
+     * 构建面试用简历上下文（全量简历分块 + 知识库参考）。
+     * 在创建面试时调用一次，结果缓存到 {@code interview_record.resume_context}。
+     */
+    private String buildResumeContext(Long documentId, String jdContent) {
+        // 1. 读取简历全部分块
+        List<Chunk> chunks = chunkMapper.selectList(
+                new LambdaQueryWrapper<Chunk>()
+                        .eq(Chunk::getDocumentId, documentId)
+                        .orderByAsc(Chunk::getChunkIndex));
+        StringBuilder sb = new StringBuilder("【候选人完整简历】\n");
+        if (!chunks.isEmpty()) {
+            for (Chunk c : chunks) {
+                sb.append(c.getContent()).append("\n");
+            }
+        } else {
+            sb.append("（简历内容为空）\n");
+        }
+
+        // 2. JD 非空时，检索知识库作为参考
+        if (jdContent != null && !jdContent.isBlank() && !"无".equals(jdContent.trim())) {
+            try {
+                String kbRef = ragService.retrieveContext(jdContent);
+                if (kbRef != null && !kbRef.contains("未找到")) {
+                    sb.append("\n【知识库参考（仅用于理解技术背景，不以其中内容作为标准答案）】\n");
+                    sb.append(kbRef);
+                }
+            } catch (Exception e) {
+                log.warn("知识库检索失败，跳过: {}", e.getMessage());
+            }
+        }
+
+        return sb.toString();
+    }
 
     /**
-     * 校验文档归属
+     * 构建面试偏好提示文本
      */
-    private void validateDocumentOwnership(Long documentId, Long userId) {
-        com.aiia.entity.Document doc = documentMapper.selectById(documentId);
-        if (doc == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "简历文档不存在");
+    private String buildPreferenceText(String preference) {
+        if (preference == null || preference.isBlank()) {
+            return "";
         }
-        if (!doc.getUserId().equals(userId)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "无权使用此简历");
+        return "【面试偏好】\n" + preference + "\n请根据以上偏好调整出题方向和评分标准。";
+    }
+
+    /**
+     * 获取面试简历上下文：Redis 热读 → DB 回源 → 写入 Redis。
+     * 替代原来的 {@code record.getResumeContext()}，避免答题时每次 selectById 都加载大字段。
+     */
+    private String getResumeContext(Long recordId) {
+        String key = "interview:resume_context:" + recordId;
+        String cached = stringRedisTemplate.opsForValue().get(key);
+        if (cached != null) {
+            return cached;
         }
-        if (doc.getStatus() != 2) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "简历尚未处理完成，无法使用");
+        String context = recordMapper.selectResumeContextById(recordId);
+        if (context != null) {
+            stringRedisTemplate.opsForValue().set(key, context, Duration.ofHours(24));
         }
+        return context;
     }
 
     // ==================== 对话记忆 + 自适应出题 ====================
 
     /**
-     * AI 生成面试题（含对话记忆与自适应策略）
+     * 生成首题（简化版，只处理 questionIndex=0）
      */
-    private String generateQuestion(String jdTitle, String jdContent, String resumeContext,
-                                    int questionIndex, int totalCount) {
-        String[] types = PromptTemplates.QUESTION_TYPES;
-        String type = types[questionIndex % types.length];
+    private String generateFirstQuestion(String jdTitle, String jdContent, String resumeContext,
+                                         String preference, int totalCount) {
+        String type = PromptTemplates.QUESTION_TYPES[0];
         String typeLabel = PromptTemplates.questionTypeLabel(type);
+        String prefText = buildPreferenceText(preference);
 
-        String prompt;
-        if (questionIndex == 0) {
-            // 首题：使用基本 prompt
-            prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_PROMPT"),
-                    questionIndex + 1, totalCount, typeLabel, jdTitle, jdContent, resumeContext);
-        } else {
-            // 后续题目：注入历史对话 + 自适应策略
-            // 注: buildConversationContext/getAnsweredChats 需要 recordId，
-            // 但 generateQuestion 签名不含 recordId。在 submitAnswer 中注入上下文。
-            // 此处保留基本 prompt，自适应由 submitAnswer 中直接构建。
-            prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_ADAPTIVE_PROMPT"),
-                    questionIndex + 1, totalCount, typeLabel,
-                    "", "",  // 由调用方在 submitAnswer 中直接注入
-                    jdTitle, jdContent, resumeContext);
-        }
+        String prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_PROMPT"),
+                1, totalCount, typeLabel, prefText, jdTitle, jdContent, resumeContext);
 
         try {
             return cleanQuestion(aiInvoker.call(prompt, "generateQuestion"));
         } catch (Exception e) {
-            log.error("AI生成问题失败", e);
+            log.error("AI生成首题失败", e);
             throw new BusinessException(ResultCode.LLM_ERROR, "AI生成面试题失败: " + e.getMessage());
         }
     }
 
     /**
-     * 对话记忆 + 自适应出题（用于 submitAnswer 中已有 recordId 的场景）
+     * 固定轮转出题（异步评分版 submitAnswer 使用，不依赖上一次得分）。
+     * 与 {@link #generateAdaptiveQuestion} 的区别：去掉了自适应指令和对话历史。
+     */
+    private String generateNextQuestion(String jdTitle, String jdContent, String resumeContext,
+                                        String preference, int questionIndex, int totalCount) {
+        String[] types = PromptTemplates.QUESTION_TYPES;
+        String type = types[questionIndex % types.length];
+        String typeLabel = PromptTemplates.questionTypeLabel(type);
+        String prefText = buildPreferenceText(preference);
+
+        String prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_PROMPT"),
+                questionIndex + 1, totalCount, typeLabel, prefText, jdTitle, jdContent, resumeContext);
+
+        try {
+            return cleanQuestion(aiInvoker.call(prompt, "generateQuestion"));
+        } catch (Exception e) {
+            log.error("AI生成题目失败", e);
+            throw new BusinessException(ResultCode.LLM_ERROR, "AI生成面试题失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 对话记忆 + 自适应出题（仅 submitAnswerStream 流式版使用）
      */
     private String generateAdaptiveQuestion(String jdTitle, String jdContent, String resumeContext,
-                                            int questionIndex, int totalCount, Long recordId) {
+                                            String preference, int questionIndex, int totalCount, Long recordId) {
         String[] types = PromptTemplates.QUESTION_TYPES;
         String type = types[questionIndex % types.length];
         String typeLabel = PromptTemplates.questionTypeLabel(type);
@@ -514,10 +606,11 @@ public class InterviewServiceImpl implements InterviewService {
         List<InterviewChat> answered = getAnsweredChats(recordId);
         String history = buildConversationContext(answered);
         String strategy = buildAdaptiveInstruction(answered, questionIndex);
+        String prefText = buildPreferenceText(preference);
 
         String prompt = String.format(promptTemplateService.get("INTERVIEW_QUESTION_ADAPTIVE_PROMPT"),
                 questionIndex + 1, totalCount, typeLabel,
-                history, strategy,
+                prefText, history, strategy,
                 jdTitle, jdContent, resumeContext);
 
         try {
@@ -591,9 +684,11 @@ public class InterviewServiceImpl implements InterviewService {
     /**
      * AI 打分（使用 Structured Output，LLM 直接输出 JSON 映射到 ScoreResult）
      */
-    private ScoreResult scoreAnswer(String jdTitle, String jdContent, String resumeContext, String question, String userAnswer) {
+    private ScoreResult scoreAnswer(String jdTitle, String jdContent, String resumeContext,
+                                     String preference, String question, String userAnswer) {
+        String prefText = buildPreferenceText(preference);
         String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
-                jdTitle, jdContent, resumeContext, question, userAnswer);
+                prefText, jdTitle, jdContent, resumeContext, question, userAnswer);
 
         try {
             return aiInvoker.callEntity(prompt, ScoreResult.class, "scoreAnswer");
@@ -639,28 +734,153 @@ public class InterviewServiceImpl implements InterviewService {
         }
     }
 
+    // ==================== 异步评分 + 轮询 ====================
+
     /**
-     * 结束面试流程
+     * 执行 LLM 评分 + 写库。由 {@link com.aiia.consumer.InterviewScoreConsumer} 调用，
+     * 不做状态管理（SCORING/FAILED 由 Consumer 负责），只负责评分计算和结果持久化。
+     *
+     * @throws BusinessException LLM 调用失败时抛出，Consumer 捕获后标记 FAILED
      */
-    private AnswerResultVO finishInterview(InterviewRecord record, Long recordId) {
+    public void scoreChatAndFinish(Long chatId, Long recordId, boolean isLastQuestion) {
+        InterviewChat chat = chatMapper.selectById(chatId);
+        if (chat == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+
+        InterviewRecord record = recordMapper.selectById(recordId);
+        String resumeCtx = getResumeContext(recordId);
+        ScoreResult result = scoreAnswer(
+                record.getJdTitle(), record.getJdContent(), resumeCtx,
+                record.getPreference(), chat.getAiQuestion(), chat.getUserAnswer());
+
+        chat.setSingleScore(result.score());
+        chat.setStandardAnswer(result.standardAnswer());
+        chat.setSuggestion(result.suggestion());
+        chat.setScoreStatus(InterviewChat.SCORE_STATUS_DONE);
+        chatMapper.updateById(chat);
+        log.info("评分完成: chatId={}, score={}", chatId, result.score());
+
+        // 最后一题评分完成后自动结束面试
+        if (isLastQuestion) {
+            try {
+                finishInterview(record, recordId);
+            } catch (Exception e) {
+                log.error("自动结束面试失败: recordId={}", recordId, e);
+            }
+        }
+    }
+
+    @Override
+    public ScoreVO getChatScore(Long chatId, Long userId) {
+        InterviewChat chat = chatMapper.selectById(chatId);
+        if (chat == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+        InterviewRecord record = recordMapper.selectById(chat.getRecordId());
+        if (record == null || !record.getUserId().equals(userId)) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+        return ScoreVO.builder()
+                .chatId(chatId)
+                .scoreStatus(chat.getScoreStatus())
+                .score(chat.getSingleScore())
+                .standardAnswer(chat.getStandardAnswer())
+                .suggestion(chat.getSuggestion())
+                .build();
+    }
+
+    @Override
+    public ScoreVO retryChatScore(Long chatId, Long userId) {
+        InterviewChat chat = chatMapper.selectById(chatId);
+        if (chat == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+        InterviewRecord record = recordMapper.selectById(chat.getRecordId());
+        if (record == null || !record.getUserId().equals(userId)) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
+        }
+        if (!InterviewChat.SCORE_STATUS_FAILED.equals(chat.getScoreStatus())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "当前状态不允许重新评分");
+        }
+
+        List<InterviewChat> allChats = chatMapper.selectList(
+                new LambdaQueryWrapper<InterviewChat>()
+                        .eq(InterviewChat::getRecordId, chat.getRecordId()));
+        int totalChats = allChats.size();
+        int maxQuestions = record.getQuestionCount() != null ? record.getQuestionCount() : DEFAULT_MAX_QUESTIONS;
+        boolean isLast = totalChats >= maxQuestions;
+
+        // 投递 RabbitMQ 评分消息
+        InterviewScoreMessage msg = InterviewScoreMessage.builder()
+                .chatId(chatId).recordId(chat.getRecordId()).isLastQuestion(isLast).build();
+        rabbitTemplate.convertAndSend(
+                RabbitMQConfig.INTERVIEW_SCORE_EXCHANGE,
+                RabbitMQConfig.INTERVIEW_SCORE_ROUTING_KEY, msg);
+
+        return ScoreVO.builder()
+                .chatId(chatId)
+                .scoreStatus(InterviewChat.SCORE_STATUS_PENDING)
+                .build();
+    }
+
+    // ==================== 面试结束 ====================
+
+    /**
+     * 结束面试流程（public，供 Consumer 和 Scheduler 调用）。
+     * <p>
+     * 两道守卫保证数据一致性：
+     * <ol>
+     *   <li>守卫 B（allDone）：全部 chat 均为 DONE 才允许定稿，防止漏掉未评分题目</li>
+     *   <li>守卫 A（原子 UPDATE WHERE status=0）：并发调用防重入，只有第一个调用者胜出</li>
+     * </ol>
+     */
+    public AnswerResultVO finishInterview(InterviewRecord record, Long recordId) {
         List<InterviewChat> chats = chatMapper.selectList(
                 new LambdaQueryWrapper<InterviewChat>()
                         .eq(InterviewChat::getRecordId, recordId)
                         .orderByAsc(InterviewChat::getQuestionIndex));
 
+        // 守卫 B：全部 DONE 检查
+        boolean allDone = chats.stream()
+                .allMatch(c -> InterviewChat.SCORE_STATUS_DONE.equals(c.getScoreStatus()));
+        if (!allDone) {
+            log.info("finishInterview skipped: not all DONE, recordId={}", recordId);
+            return AnswerResultVO.builder()
+                    .scoringStatus(InterviewChat.SCORE_STATUS_PENDING).build();
+        }
+
+        // LLM 总结
         SummaryResult summary = generateSummary(
                 record.getJdTitle(), record.getJdContent(), chats);
 
-        record.setStatus(1);
-        record.setTotalScore(summary.totalScore);
-        record.setInterviewSummary(summary.summary);
-        recordMapper.updateById(record);
+        // 守卫 A：原子更新 WHERE status=0（只有第一个调用者能更新成功）
+        int rows = recordMapper.update(null,
+                new LambdaUpdateWrapper<InterviewRecord>()
+                        .eq(InterviewRecord::getId, recordId)
+                        .eq(InterviewRecord::getStatus, 0)
+                        .set(InterviewRecord::getStatus, 1)
+                        .set(InterviewRecord::getTotalScore, summary.totalScore())
+                        .set(InterviewRecord::getInterviewSummary, summary.summary()));
+        if (rows == 0) {
+            // 重入：已被其他调用者定稿，返回已有结果
+            InterviewRecord latest = recordMapper.selectById(recordId);
+            log.warn("finishInterview re-entry prevented: recordId={}", recordId);
+            return AnswerResultVO.builder()
+                    .scoringStatus(InterviewChat.SCORE_STATUS_DONE)
+                    .totalScore(latest != null ? latest.getTotalScore() : 0)
+                    .interviewSummary(latest != null ? latest.getInterviewSummary() : "")
+                    .build();
+        }
 
-        log.info("面试结束: recordId={}, totalScore={}", recordId, summary.totalScore);
+        // 清理 Redis
+        stringRedisTemplate.delete("interview:resume_context:" + recordId);
 
+        log.info("面试结束: recordId={}, totalScore={}", recordId, summary.totalScore());
         return AnswerResultVO.builder()
-                .totalScore(summary.totalScore)
-                .interviewSummary(summary.summary)
+                .scoringStatus(InterviewChat.SCORE_STATUS_DONE)
+                .totalScore(summary.totalScore())
+                .interviewSummary(summary.summary())
                 .build();
     }
 
@@ -672,7 +892,7 @@ public class InterviewServiceImpl implements InterviewService {
      */
     private ScoreResult parseJsonToScoreResult(String text) {
         try {
-            String json = extractJsonObject(text);
+            String json = JsonParseUtils.extractJsonObject(text);
             return objectMapper.readValue(json, ScoreResult.class);
         } catch (Exception e) {
             log.warn("评分JSON解析失败，尝试Regex回退: {}", e.getMessage());
@@ -713,18 +933,6 @@ public class InterviewServiceImpl implements InterviewService {
     /**
      * 从文本中提取第一个 JSON 对象 {...}
      */
-    private String extractJsonObject(String text) {
-        if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException("空文本");
-        }
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
-        if (start >= 0 && end > start) {
-            return text.substring(start, end + 1);
-        }
-        throw new IllegalArgumentException("未找到JSON对象");
-    }
-
     private String cleanQuestion(String text) {
         return text.trim()
                 .replaceAll(PromptTemplates.CLEAN_QUESTION_REGEX_NUMBER, "")
@@ -733,8 +941,4 @@ public class InterviewServiceImpl implements InterviewService {
                 .trim();
     }
 
-    // ==================== 内部记录类（包可见，供 Structured Output 反序列化） ====================
-
-    record ScoreResult(int score, String standardAnswer, String suggestion) {}
-    record SummaryResult(int totalScore, String summary) {}
 }

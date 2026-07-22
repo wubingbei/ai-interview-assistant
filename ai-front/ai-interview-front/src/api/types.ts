@@ -108,6 +108,7 @@ export interface CreateInterviewRequest {
   jdContent: string
   documentId: number
   questionCount?: number
+  preference?: string
 }
 
 export interface StartInterviewVO {
@@ -194,12 +195,36 @@ export interface QuestionVO {
 
 export interface AskRequest {
   question: string
+  history?: { question: string; answer: string }[]
 }
 
 export interface AskResponse {
   question: string
   answer: string
   sources: AskSource[]
+}
+
+// ==================== 笔记/知识库 ====================
+
+export interface NoteVO {
+  id: number
+  userId: number
+  title: string
+  summary: string
+  tags: string
+  categoryId: number
+  categoryName: string
+  isPinned: number
+  content?: string
+  createdTime: string
+  updatedTime: string
+}
+
+export interface NoteCategory {
+  id: number
+  userId: number
+  name: string
+  sortOrder: number
 }
 
 export interface AskSource {

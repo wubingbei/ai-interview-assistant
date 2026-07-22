@@ -38,4 +38,14 @@ public interface InterviewService {
      * 手动结束面试，生成总结
      */
     AnswerResultVO endInterview(Long recordId, Long userId);
+
+    /**
+     * 轮询单题评分结果
+     */
+    ScoreVO getChatScore(Long chatId, Long userId);
+
+    /**
+     * 重新触发评分（仅 FAILED 状态可调用）
+     */
+    ScoreVO retryChatScore(Long chatId, Long userId);
 }

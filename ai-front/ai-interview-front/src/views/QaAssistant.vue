@@ -1,7 +1,7 @@
 <template>
   <div class="page-container">
     <h2 class="page-title">智能问答</h2>
-    <p style="color: #909399; margin-bottom: 24px">基于你的简历知识库，AI 会检索相关内容并回答你的问题</p>
+    <p style="color: #909399; margin-bottom: 24px">基于你的简历和知识库笔记，AI 会检索相关内容并回答你的问题</p>
 
     <div class="qa-list" ref="qaListRef">
       <div v-if="messages.length === 0" class="empty-hint">

@@ -17,6 +17,10 @@
             暂无可用简历，请先去<el-button type="primary" link @click="$router.push('/resume')">简历知识库</el-button>上传
           </div>
         </el-form-item>
+        <el-form-item label="面试偏好（可选）">
+          <el-input v-model="form.preference" type="textarea" :rows="2"
+            placeholder="例如：项目深挖为主、偏高级、压力大一点。留空则由AI自行把握" />
+        </el-form-item>
         <el-form-item label="题目数量">
           <el-slider v-model="form.questionCount" :min="1" :max="10" :marks="marks" show-stops style="max-width: 400px" />
         </el-form-item>
@@ -42,7 +46,7 @@ import type { DocumentVO } from '@/api/types'
 const router = useRouter()
 const formRef = ref<FormInstance>()
 
-const form = reactive({ jdTitle: '', jdContent: '', documentId: null as number | null, questionCount: 5 })
+const form = reactive({ jdTitle: '', jdContent: '', documentId: null as number | null, questionCount: 5, preference: '' })
 const creating = ref(false)
 
 const rules: FormRules = {
@@ -65,7 +69,8 @@ async function handleCreate() {
   try {
     const res = await createInterview({
       userId: 0, jdTitle: form.jdTitle, jdContent: form.jdContent,
-      documentId: form.documentId!, questionCount: form.questionCount
+      documentId: form.documentId!, questionCount: form.questionCount,
+      preference: form.preference || undefined
     })
     ElMessage.success('面试已创建')
     router.push(`/interview/${res.recordId}`)

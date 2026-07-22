@@ -8,8 +8,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -21,13 +23,35 @@ import java.util.Map;
 public class PromptTemplateServiceImpl implements PromptTemplateService, InitializingBean {
 
     private final PromptTemplateMapper promptTemplateMapper;
+    private final StringRedisTemplate stringRedisTemplate;
+
+    private static final String CACHE_PREFIX = "prompt:template:";
+    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
     @Override
     public String get(String name) {
+        // 1. 查 Redis 缓存
+        String cacheKey = CACHE_PREFIX + name;
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (cached != null && !cached.isBlank()) {
+                return cached;
+            }
+        } catch (Exception e) {
+            log.warn("提示词[{}]Redis 读取失败，回退 DB", name, e);
+        }
+
+        // 2. 缓存未命中，查 DB
         try {
             PromptTemplate pt = promptTemplateMapper.selectOne(
                     new LambdaQueryWrapper<PromptTemplate>().eq(PromptTemplate::getName, name));
             if (pt != null && pt.getContent() != null && !pt.getContent().isBlank()) {
+                // 回写缓存
+                try {
+                    stringRedisTemplate.opsForValue().set(cacheKey, pt.getContent(), CACHE_TTL);
+                } catch (Exception e) {
+                    log.warn("提示词[{}]Redis 写入失败", name, e);
+                }
                 return pt.getContent();
             }
             log.warn("提示词[{}]库中缺失，回退默认常量", name);
@@ -35,6 +59,18 @@ public class PromptTemplateServiceImpl implements PromptTemplateService, Initial
             log.error("提示词[{}]查询失败，回退默认常量", name, e);
         }
         return PromptTemplates.defaultLlmTemplates().get(name);
+    }
+
+    /**
+     * 清除指定提示词的缓存（改了 DB 后可调用此方法立即生效）
+     */
+    public void evict(String name) {
+        try {
+            stringRedisTemplate.delete(CACHE_PREFIX + name);
+            log.info("提示词缓存已清除: {}", name);
+        } catch (Exception e) {
+            log.warn("提示词缓存清除失败: {}", name, e);
+        }
     }
 
     /**

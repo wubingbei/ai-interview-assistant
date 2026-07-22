@@ -10,6 +10,9 @@ import lombok.Data;
 @Builder
 public class AnswerResultVO {
 
+    /** 评分状态: PENDING（异步评分中）/ DONE（同步完成） */
+    private String scoringStatus;
+
     /** 本题得分 */
     private Integer score;
 

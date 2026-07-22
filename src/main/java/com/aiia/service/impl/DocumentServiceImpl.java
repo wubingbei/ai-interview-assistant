@@ -17,6 +17,7 @@ import com.aiia.service.DocumentService;
 import com.aiia.service.PromptTemplateService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.aiia.utils.JsonParseUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -63,9 +64,9 @@ public class DocumentServiceImpl implements DocumentService {
     @Value("${app.upload.dir:./uploads}")
     private String uploadDir;
 
-    private static final int CHUNK_SIZE = 800;
-    private static final int MIN_CHUNK_SIZE_CHARS = 80;
-    private static final int MIN_CHUNK_LENGTH_TO_EMBED = 5;
+    private static final int CHUNK_SIZE = com.aiia.utils.ChunkConstants.CHUNK_SIZE;
+    private static final int MIN_CHUNK_SIZE_CHARS = com.aiia.utils.ChunkConstants.MIN_CHUNK_SIZE_CHARS;
+    private static final int MIN_CHUNK_LENGTH_TO_EMBED = com.aiia.utils.ChunkConstants.MIN_CHUNK_LENGTH_TO_EMBED;
 
     /**
      * 上传文档（简历/JD）
@@ -102,24 +103,35 @@ public class DocumentServiceImpl implements DocumentService {
         return enqueueProcess(targetPath.toString(), originalFilename, extension, file.getSize(), userId, title);
     }
 
-    // ==================== 文本粘贴（同步：保存文件+写DB后立即返回） ====================
-
+    /**
+     * 创建文本文档（文本粘贴方式）
+     * 同步流程：将用户输入的文本内容直接保存为 .txt 文件，然后投递到MQ队列异步处理
+     * @param title   文档标题
+     * @param content 文本内容
+     * @param userId  用户ID
+     * @return 文档VO对象（包含文档基本信息）
+     * @throws BusinessException 当目录创建失败或文件写入失败时抛出
+     */
     @Override
     public DocumentVO createTextDocument(String title, String content, Long userId) {
+        // 1. 生成存储文件名：UUID前缀避免重复 + 清理特殊字符的标题 + .txt后缀
         String storedFilename = UUID.randomUUID() + "_" + title.replaceAll("[^a-zA-Z0-9\\u4e00-\\u9fa5]", "_") + ".txt";
+        // 2. 获取上传目录的绝对路径并规范化
         Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
-
+        // 3. 创建上传目录（如果不存在则递归创建）
         try { Files.createDirectories(uploadPath); }
         catch (IOException e) { throw new BusinessException(ResultCode.SYSTEM_ERROR, "创建上传目录失败"); }
-
+        // 4. 构建目标文件路径并规范化
         Path targetPath = uploadPath.resolve(storedFilename).normalize();
+        // 5. 将文本内容写入文件（UTF-8编码，空内容时写入空字符串）
         try {
             Files.writeString(targetPath, content != null ? content : "", StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "文本保存失败");
         }
-
+        // 6. 计算文件大小（UTF-8编码下的字节长度）
         long fileSize = content != null ? content.getBytes(StandardCharsets.UTF_8).length : 0;
+        // 7. 将文档处理任务投递到MQ队列，异步处理
         return enqueueProcess(targetPath.toString(), storedFilename, "txt", fileSize, userId, title);
     }
 
@@ -213,8 +225,11 @@ public class DocumentServiceImpl implements DocumentService {
             }
             // 4. 文本切片：将长文档分割成多个小块（每块约800 token）
             TokenTextSplitter splitter = TokenTextSplitter.builder()
-                    .withChunkSize(CHUNK_SIZE).withMinChunkSizeChars(MIN_CHUNK_SIZE_CHARS)
-                    .withMinChunkLengthToEmbed(MIN_CHUNK_LENGTH_TO_EMBED).withKeepSeparator(true).build();
+                    .withChunkSize(CHUNK_SIZE)                    // 每个切片的目标 token 数
+                    .withMinChunkSizeChars(MIN_CHUNK_SIZE_CHARS)  // 最小字符数限制
+                    .withMinChunkLengthToEmbed(MIN_CHUNK_LENGTH_TO_EMBED)  // 最小嵌入长度
+                    .withKeepSeparator(true)                     // 保留分隔符
+                    .build();
             List<org.springframework.ai.document.Document> chunks = splitter.apply(documents);
             log.info("切片结果: id={}, 切片数={}", documentId, chunks.size());
 
@@ -234,7 +249,7 @@ public class DocumentServiceImpl implements DocumentService {
             List<Chunk> chunkRecords = new ArrayList<>();
             for (int i = 0; i < chunks.size(); i++) {
                 org.springframework.ai.document.Document c = chunks.get(i);
-                String vectorId = documentId + "_" + i;  // 向量ID格式：文档ID_索引
+                String vectorId = com.aiia.utils.ChunkConstants.buildVectorId(documentId, i);
                 // 设置向量ID和元数据（用于后续检索过滤）
                 c = c.mutate().id(vectorId).build();
                 c.getMetadata().put("document_id", documentId);
@@ -247,7 +262,7 @@ public class DocumentServiceImpl implements DocumentService {
                 cr.setDocumentId(documentId);
                 cr.setChunkIndex(i);
                 cr.setContent(text);
-                cr.setChunkAbstract(text != null && text.length() > 150 ? text.substring(0, 150) + "..." : text);  // 生成150字摘要
+                cr.setChunkAbstract(com.aiia.utils.TextUtils.truncate(text, 150));  // 生成150字摘要
                 cr.setVectorId(vectorId);
                 chunkRecords.add(cr);
                 vectorIds.add(vectorId);
@@ -345,6 +360,7 @@ public class DocumentServiceImpl implements DocumentService {
         Page<Document> pageParam = new Page<>(page, size);
         Page<Document> result = documentMapper.selectPage(pageParam,
                 new LambdaQueryWrapper<Document>().eq(Document::getUserId, userId)
+                        .ne(Document::getFileType, "note")  // 排除笔记
                         .orderByDesc(Document::getCreatedTime));
         Page<DocumentVO> voPage = new Page<>(page, size, result.getTotal());
         voPage.setRecords(result.getRecords().stream().map(this::toVO).collect(Collectors.toList()));
@@ -364,7 +380,7 @@ public class DocumentServiceImpl implements DocumentService {
 
         if (!vectorIds.isEmpty()) {
             try { vectorStore.delete(vectorIds); }
-            catch (Exception e) { throw new BusinessException(ResultCode.MILVUS_ERROR, "向量删除失败"); }
+            catch (Exception e) { throw new BusinessException(ResultCode.PGVECTOR_ERROR, "向量删除失败"); }
         }
         chunkMapper.delete(new LambdaQueryWrapper<Chunk>().eq(Chunk::getDocumentId, id));
         documentMapper.deleteById(id);
@@ -414,7 +430,7 @@ public class DocumentServiceImpl implements DocumentService {
         // 4. 调用LLM进行简历解析
         try {
             String response = aiInvoker.call(prompt, "analyzeResume");
-            JsonNode node = objectMapper.readTree(extractJson(response));  // 提取并解析JSON
+            JsonNode node = objectMapper.readTree(JsonParseUtils.extractJsonObject(response));  // 提取并解析JSON
             // 5. 从JSON响应中提取简历字段
             String name = node.has("name") ? node.get("name").asText() : "";
             String email = node.has("email") ? node.get("email").asText() : "";
@@ -495,31 +511,56 @@ public class DocumentServiceImpl implements DocumentService {
         return vo;
     }
 
-    // ==================== 私有工具方法 ====================
-
+    /**
+     * 根据文件类型选择合适的阅读器解析文档内容
+     * 采用策略模式处理不同文件格式，PDF 使用双重回退策略确保兼容性：
+     * 1. 优先使用 ParagraphPdfDocumentReader（保持段落结构，解析质量更高）
+     * 2. 若段落阅读器失败或提取内容过少，回退到 TikaDocumentReader（万能解析器）
+     *
+     * @param filePath 文件在本地磁盘的完整路径
+     * @param ext      文件扩展名（小写，如 pdf、md、txt）
+     * @return 解析后的文档列表，每个元素代表一个段落/章节
+     */
     private List<org.springframework.ai.document.Document> readDocuments(String filePath, String ext) {
+        // PDF 文件采用双重回退策略
         if ("pdf".equals(ext)) {
-            // 先尝试 PDF 段落阅读器
+            // 策略1：优先使用段落阅读器（能更好地保持PDF的段落结构）
             try {
+                // 创建段落级PDF阅读器，设置页边距为0以尽可能提取完整内容
                 ParagraphPdfDocumentReader pdfReader = new ParagraphPdfDocumentReader(
                         new FileSystemResource(filePath),
-                        PdfDocumentReaderConfig.builder().withPageTopMargin(0).withPageBottomMargin(0).build());
+                        PdfDocumentReaderConfig.builder()
+                                .withPageTopMargin(0)
+                                .withPageBottomMargin(0)
+                                .build());
+                // 执行解析
                 List<org.springframework.ai.document.Document> docs = pdfReader.get();
-                long totalChars = docs.stream().filter(d -> d.getText() != null).mapToLong(d -> d.getText().length()).sum();
+                // 统计提取的总字符数，判断解析是否有效
+                long totalChars = docs.stream()
+                        .filter(d -> d.getText() != null)
+                        .mapToLong(d -> d.getText().length())
+                        .sum();
+                // 有效内容判断：提取字符数超过50视为有效解析
                 if (totalChars > 50) {
                     log.info("PDF段落阅读器成功: 段落数={}, 总字符数={}", docs.size(), totalChars);
                     return docs;
                 }
+                // 内容过少，记录警告并回退
                 log.warn("PDF段落阅读器提取文本量过少({}字符)，回退Tika", totalChars);
             } catch (Exception e) {
+                // 段落阅读器异常（如特殊加密PDF、损坏文件等），记录警告并回退
                 log.warn("PDF段落阅读器异常，回退Tika: {}", e.getMessage());
             }
-            // 回退到 Tika（兼容性更好，支持多种编码/布局）
+            // 策略2：回退到 Tika 阅读器（兼容性最强，支持各种编码和布局）
             log.info("使用Tika解析PDF: {}", filePath);
             return new TikaDocumentReader(new FileSystemResource(filePath)).get();
         }
+
+        // 非PDF文件：根据扩展名选择对应的阅读器
         DocumentReader reader = switch (ext) {
+            // Markdown 文件使用专门的 Markdown 阅读器（支持解析标题、列表等结构）
             case "md" -> new MarkdownDocumentReader(filePath);
+            // 其他格式（txt、doc、docx等）统一使用 Tika 阅读器
             default -> new TikaDocumentReader(new FileSystemResource(filePath));
         };
         return reader.get();
@@ -539,6 +580,15 @@ public class DocumentServiceImpl implements DocumentService {
         }
     }
 
+    @Override
+    public Document validateOwnership(Long documentId, Long userId) {
+        Document doc = documentMapper.selectById(documentId);
+        if (doc == null) throw new BusinessException(ResultCode.NOT_FOUND, "简历文档不存在");
+        if (!doc.getUserId().equals(userId)) throw new BusinessException(ResultCode.PARAM_ERROR, "无权使用此简历");
+        if (doc.getStatus() != 2) throw new BusinessException(ResultCode.PARAM_ERROR, "简历尚未处理完成，无法使用");
+        return doc;
+    }
+
     private void markFailed(Document doc, String reason) {
         doc.setStatus(3);
         doc.setErrorMsg(reason);
@@ -552,19 +602,8 @@ public class DocumentServiceImpl implements DocumentService {
                 .status(doc.getStatus()).chunkCount(doc.getChunkCount()).createdTime(doc.getCreatedTime()).build();
     }
 
-    // JSON 解析辅助
-
-    private String extractJson(String text) {
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
-        return start >= 0 && end > start ? text.substring(start, end + 1) : text;
-    }
-
     private List<String> readList(JsonNode node, String field) {
-        List<String> list = new ArrayList<>();
-        if (node.has(field) && node.get(field).isArray())
-            node.get(field).forEach(item -> list.add(item.asText()));
-        return list;
+        return com.aiia.utils.JsonParseUtils.readStringList(node, field);
     }
 
     private List<AnalyzeResumeVO.WorkExperience> readExperiences(JsonNode node) {

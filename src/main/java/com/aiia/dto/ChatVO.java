@@ -16,5 +16,6 @@ public class ChatVO {
     private Integer singleScore;
     private String standardAnswer;
     private String suggestion;
+    private String scoreStatus;
     private LocalDateTime createdTime;
 }

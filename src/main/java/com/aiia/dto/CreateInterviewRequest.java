@@ -28,4 +28,7 @@ public class CreateInterviewRequest {
 
     /** 面试题目数量，默认5题 */
     private Integer questionCount = 5;
+
+    /** 面试偏好（用户自由描述：如"项目深挖为主，偏高级，压力大一点"，LLM自行理解） */
+    private String preference;
 }

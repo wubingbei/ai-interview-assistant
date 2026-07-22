@@ -27,7 +27,7 @@ public class Chunk {
     /** 切片摘要，前端展示用 */
     private String chunkAbstract;
 
-    /** Milvus 向量ID，格式: {documentId}_{chunkIndex} */
+    /** PGVector 向量ID，格式: {documentId}_{chunkIndex} */
     private String vectorId;
 
     /** 逻辑删除: 0=未删, 1=已删 */

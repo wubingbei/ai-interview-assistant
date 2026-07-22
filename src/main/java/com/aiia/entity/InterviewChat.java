@@ -39,10 +39,25 @@ public class InterviewChat {
     /** 回答优化建议 */
     private String suggestion;
 
+    /** 评分状态: PENDING/SCORING/DONE/FAILED */
+    private String scoreStatus;
+
+    /** 评分重试次数（调度器自动重试用，首次为0） */
+    private Integer retryCount;
+
+    // ======== 评分状态常量 ========
+    public static final String SCORE_STATUS_PENDING = "PENDING";
+    public static final String SCORE_STATUS_SCORING = "SCORING";
+    public static final String SCORE_STATUS_DONE = "DONE";
+    public static final String SCORE_STATUS_FAILED = "FAILED";
+
     /** 逻辑删除: 0=未删, 1=已删 */
     @TableLogic
     private Integer isDeleted;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdTime;
+
+    @TableField(fill = FieldFill.INSERT_UPDATE)
+    private LocalDateTime updatedTime;
 }

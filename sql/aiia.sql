@@ -33,6 +33,7 @@ CREATE TABLE `interview_chat`  (
   `suggestion` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '回答优化建议、不足点评',
   `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
   `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_record_id`(`record_id` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 14 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试单轮问答记录' ROW_FORMAT = Dynamic;
@@ -57,6 +58,18 @@ CREATE TABLE `interview_record`  (
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试会话总记录' ROW_FORMAT = Dynamic;
+
+-- ALTER: 评分状态字段（异步评分后不再靠 score IS NULL 判断状态）
+ALTER TABLE interview_chat ADD COLUMN score_status varchar(20) NOT NULL DEFAULT 'PENDING'
+    COMMENT '评分状态: PENDING=待评分, SCORING=评分中, DONE=已完成, FAILED=失败' AFTER suggestion;
+
+-- ALTER: 评分重试次数（调度器自动重试用）
+ALTER TABLE interview_chat ADD COLUMN retry_count INT DEFAULT 0 COMMENT '评分重试次数' AFTER score_status;
+
+
+-- ALTER: 面试偏好 + 简历上下文缓存（若已建表则手动执行）
+ALTER TABLE interview_record ADD COLUMN preference varchar(512) NULL COMMENT '面试偏好（用户自由描述，LLM自行理解）' AFTER question_count;
+ALTER TABLE interview_record ADD COLUMN resume_context text NULL COMMENT '面试用简历全文+参考知识上下文（创建时缓存）' AFTER preference;
 
 -- ----------------------------
 -- Table structure for interview_resume
@@ -83,7 +96,7 @@ CREATE TABLE `kb_chunk`  (
   `chunk_index` int NOT NULL COMMENT '切片序号，从0开始',
   `content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '切片文本内容',
   `chunk_abstract` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '切片摘要，前端展示用',
-  `vector_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT 'Milvus向量唯一标识 documentId_chunkIndex',
+  `vector_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT 'PGVector向量唯一标识 documentId_chunkIndex',
   `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
   `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`) USING BTREE,
@@ -193,5 +206,44 @@ CREATE TABLE `user`  (
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '用户表' ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for kb_note_category（笔记分类）
+-- ----------------------------
+DROP TABLE IF EXISTS `kb_note_category`;
+CREATE TABLE `kb_note_category`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '所属用户ID',
+  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '分类名称',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '排序序号',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '笔记分类';
+
+-- ----------------------------
+-- Table structure for kb_note（个人笔记）
+-- ----------------------------
+DROP TABLE IF EXISTS `kb_note`;
+CREATE TABLE `kb_note`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '所属用户ID',
+  `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记标题',
+  `content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记正文（Markdown）',
+  `summary` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '笔记摘要（AI自动生成）',
+  `tags` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '标签，逗号分隔',
+  `category_id` bigint NULL DEFAULT NULL COMMENT '分类ID，关联kb_note_category.id',
+  `is_pinned` tinyint NOT NULL DEFAULT 0 COMMENT '是否置顶：0否，1是',
+  `document_id` bigint NULL DEFAULT NULL COMMENT '关联的向量文档ID（kb_document.id），用于RAG检索',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
+  INDEX `idx_category_id`(`category_id` ASC) USING BTREE,
+  INDEX `idx_document_id`(`document_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '个人知识库笔记';
 
 SET FOREIGN_KEY_CHECKS = 1;

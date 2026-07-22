@@ -16,7 +16,7 @@ public enum ResultCode {
     FILE_TOO_LARGE(413, "文件大小超出限制"),
     FILE_TYPE_UNSUPPORTED(415, "不支持的文件类型"),
     SYSTEM_ERROR(500, "系统内部错误"),
-    MILVUS_ERROR(5001, "向量库操作失败"),
+    PGVECTOR_ERROR(5001, "向量库操作失败"),
     LLM_ERROR(5002, "大模型调用失败"),
     DOCUMENT_READ_ERROR(5003, "文档解析失败");
 
