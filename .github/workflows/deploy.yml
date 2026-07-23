@@ -3,63 +3,83 @@ name: 自动部署AI面试助手
 on:
   push:
     branches: [ master ]
+  workflow_dispatch: # 额外开启网页手动触发调试
 
 jobs:
   build_and_deploy:
-    runs-on: ubuntu-latest # Github提供的云端Ubuntu机器，在这里打包
+    runs-on: ubuntu-latest
 
     steps:
       # 步骤1：云端机器拉取github上你的完整源代码
       - name: 拉取源码
         uses: actions/checkout@v4
 
-      # 步骤2：前端打包环境 + 执行打包
-      - name: 前端打包
+      # 前端环境与打包
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
-      - run: |
-          cd ai-front/ai-interview-front
-          npm install
+          node-version: 22
+
+      - name: 前端打包
+        working-directory: ai-front/ai-interview-front
+        run: |
+          npm ci
           npm run build
 
-      # 步骤3：Java后端maven打包
-      - name: 后端打包
+      # Java 后端构建
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-      - run: mvn clean package -DskipTests
 
-      # 步骤4：通过SSH传输文件到你的服务器，然后重启项目
-      - name: 文件上传 + 重启服务
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }} 
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          # 上传前端dist目录全部内容到服务器static
-          source: "ai-front/ai-interview-front/dist/*"
-          target: "/opt/project/aiia/static/"
+      - name: 后端打包
+        run: mvn clean package -DskipTests
 
-      # 单独上传jar包
-      - name: 上传jar包
-        uses: appleboy/scp-action@master
+      # 把目标主机加入 known_hosts，避免交互式提示与 MITM 风险
+      - name: Add SSH host to known_hosts
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      # 上传前端静态文件（修正版本号 v0.1.7）
+      - name: 上传前端静态文件
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "target/*.jar"
+          source: "ai-front/ai-interview-front/dist/*"
+          target: "/opt/project/aiia/static/"
+
+      # 查找构建产物 jar，确保只上传一个目标文件
+      - name: 查找构建产物 jar
+        id: find_jar
+        run: |
+          FILE=$(ls target/*.jar | head -n1 || true)
+          if [ -z "$FILE" ]; then
+            echo "没有找到 jar 包" >&2
+            exit 1
+          fi
+          echo "jar=$FILE" >> $GITHUB_OUTPUT
+
+      # 上传jar包（修正版本号 v0.1.7）
+      - name: 上传jar包
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: ${{ steps.find_jar.outputs.jar }}
           target: "/opt/project/aiia/app.jar"
 
-      # 远程执行重启脚本
       - name: 重启后端服务
-        uses: appleboy/ssh-action@master
+        uses: appleboy/ssh-action@v1.2.5
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
-            cd /opt/project/aiia
+            cd /opt/project/aiia || exit 1
             bash restart.sh
             echo "✅ 部署完成"
