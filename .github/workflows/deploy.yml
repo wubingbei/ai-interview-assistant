@@ -1,0 +1,36 @@
+name: 自动部署AI面试助手
+on:
+  push:
+    branches: [ master ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH连接腾讯轻量Ubuntu服务器执行部署
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            # 进入服务器代码目录
+            cd /opt/project/aiia
+            # 拉取最新代码
+            git pull origin master
+
+            # ==========前端打包部署==========
+            cd ai-front/ai-interview-front
+            npm install
+            npm run build
+            rm -rf /opt/project/aiia/static/*
+            cp -r dist/* /opt/project/aiia/static/
+
+            # ==========后端打包==========
+            cd ../../
+            mvn clean package -DskipTests
+            # 将target打包产物复制为app.jar
+            cp target/*.jar app.jar
+            # 执行重启脚本
+            bash restart.sh
+            echo "✅ 自动部署全部完成"
