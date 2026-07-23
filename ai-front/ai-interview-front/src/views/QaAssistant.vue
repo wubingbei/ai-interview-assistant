@@ -61,7 +61,7 @@ async function handleAsk() {
   messages.value.push(msg); scrollToBottom()
   asking.value = true
   try {
-    const res = await ask(q)
+    const res = await ask({ question: q })
     msg.answer = res.answer; msg.sources = res.sources
   } catch { msg.answer = '抱歉，请求失败，请稍后重试' }
   finally { msg.loading = false; asking.value = false; scrollToBottom() }
