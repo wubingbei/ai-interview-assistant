@@ -54,4 +54,25 @@ public interface AiInvoker {
      * @return LLM 返回的文本
      */
     String callMultimodal(String textPrompt, List<Media> mediaList, String operationName);
+
+    // ==================== System/User 分离调用（防 prompt injection） ====================
+
+    /**
+     * System/User 分离调用 LLM 并返回文本，自动重试+熔断。
+     * <p>
+     * systemPrompt 承载指令/规则/上下文，userInput 承载用户提交的数据。
+     * LLM 天然更服从 system 角色，有效防御用户输入中嵌入的恶意指令。
+     * </p>
+     */
+    String callWithSystem(String systemPrompt, String userInput, String operationName);
+
+    /**
+     * System/User 分离调用 LLM 并返回结构化实体，自动重试+熔断。
+     */
+    <T> T callEntityWithSystem(String systemPrompt, String userInput, Class<T> entityType, String operationName);
+
+    /**
+     * System/User 分离流式调用 LLM（熔断保护，不重试）。
+     */
+    Flux<String> streamWithSystem(String systemPrompt, String userInput, String operationName);
 }

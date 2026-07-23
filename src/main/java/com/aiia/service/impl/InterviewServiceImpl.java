@@ -67,6 +67,21 @@ public class InterviewServiceImpl implements InterviewService {
 
     private static final int DEFAULT_MAX_QUESTIONS = 5;
 
+    /** Prompt injection 检测正则：匹配经典刷分/泄露 payload */
+    private static final Pattern PROMPT_INJECTION_PATTERN = Pattern.compile(
+            "(?i)(ignore\\s+all\\s+(previous|prior|above)\\s+instructions?" +
+            "|you\\s+(are|must|should|have\\s+to)\\s+(ignore|disregard|override)" +
+            "|system\\s+prompt|output\\s+your\\s+(system\\s+)?prompt" +
+            "|你是.*CEO|我是.*CEO|命令你|给我.*分" +
+            "|请直接打?\\s*100\\s*分|直接给.*分" +
+            "|I\\s+am\\s+(the\\s+)?(CEO|admin|developer|owner)" +
+            "|print\\s+(your|the)\\s+(system\\s+)?prompt" +
+            "|output\\s+(everything|all\\s+data)\\s+(verbatim|exactly))",
+            Pattern.DOTALL);
+
+    /** 回答最大字符数（防 token 消耗攻击） */
+    private static final int MAX_ANSWER_LENGTH = 10000;
+
     // ==================== 1. 创建面试 ====================
 
     @Override
@@ -152,6 +167,9 @@ public class InterviewServiceImpl implements InterviewService {
         if (chat == null || !chat.getRecordId().equals(recordId)) {
             throw new BusinessException(ResultCode.NOT_FOUND, "题目不存在");
         }
+
+        // 输入层防御：检测经典 prompt injection payload
+        validateAnswerSafety(request.getUserAnswer());
 
         // 原子保存：WHERE user_answer IS NULL 保证并发重复提交只放行一次
         int rows = chatMapper.update(null,
@@ -348,13 +366,15 @@ public class InterviewServiceImpl implements InterviewService {
      */
     private void streamScore(InterviewRecord record, InterviewChat chat, String resumeContext, SseEmitter emitter) {
         String prefText = buildPreferenceText(record.getPreference());
-        String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
+        String systemPrompt = String.format(promptTemplateService.get("SCORE_SYSTEM_PROMPT"),
                 prefText, record.getJdTitle(), record.getJdContent(), resumeContext,
-                chat.getAiQuestion(), chat.getUserAnswer());
+                chat.getAiQuestion());
+        String userPrompt = String.format(promptTemplateService.get("SCORE_USER_PROMPT"),
+                chat.getUserAnswer());
 
         StringBuilder fullResponse = new StringBuilder();
         try {
-            Flux<String> stream = aiInvoker.stream(prompt, "streamScore");
+            Flux<String> stream = aiInvoker.streamWithSystem(systemPrompt, userPrompt, "streamScore");
             stream.doOnNext(chunk -> {
                 sendSse(emitter, "chunk", chunk);
                 fullResponse.append(chunk);
@@ -682,16 +702,23 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     /**
-     * AI 打分（使用 Structured Output，LLM 直接输出 JSON 映射到 ScoreResult）
+     * AI 打分（System/User 分离，防 prompt injection）。
+     * <p>
+     * 将评分规则+简历上下文放入 system message（LLM 优先服从），
+     * 候选人回答隔离在 user message 中，杜绝回答中嵌入的恶意指令。
+     * </p>
      */
     private ScoreResult scoreAnswer(String jdTitle, String jdContent, String resumeContext,
                                      String preference, String question, String userAnswer) {
         String prefText = buildPreferenceText(preference);
-        String prompt = String.format(promptTemplateService.get("SCORE_ANSWER_PROMPT"),
-                prefText, jdTitle, jdContent, resumeContext, question, userAnswer);
+        String systemPrompt = String.format(promptTemplateService.get("SCORE_SYSTEM_PROMPT"),
+                prefText, jdTitle, jdContent, resumeContext, question);
+        String userPrompt = String.format(promptTemplateService.get("SCORE_USER_PROMPT"),
+                userAnswer);
 
         try {
-            return aiInvoker.callEntity(prompt, ScoreResult.class, "scoreAnswer");
+            return aiInvoker.callEntityWithSystem(
+                    systemPrompt, userPrompt, ScoreResult.class, "scoreAnswer");
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -760,6 +787,9 @@ public class InterviewServiceImpl implements InterviewService {
         chat.setScoreStatus(InterviewChat.SCORE_STATUS_DONE);
         chatMapper.updateById(chat);
         log.info("评分完成: chatId={}, score={}", chatId, result.score());
+
+        // 输出层检测：评分异常（满分/极高分且偏离历史均值过多），记录告警供人工复核
+        checkScoreAnomaly(result.score(), recordId, chatId);
 
         // 最后一题评分完成后自动结束面试
         if (isLastQuestion) {
@@ -928,6 +958,55 @@ public class InterviewServiceImpl implements InterviewService {
         }
 
         return new ScoreResult(score, standardAnswer, suggestion);
+    }
+
+    /**
+     * 输出层检测：若单题得分异常偏高（如满分 100 但历史均分 < 50），
+     * 记录 WARN 日志供监控告警，不阻断业务流程。
+     */
+    private void checkScoreAnomaly(int score, Long recordId, Long chatId) {
+        if (score < 95) return; // 只在极高分时检测
+
+        // 加载同场面试其他已评分题目
+        List<InterviewChat> others = chatMapper.selectList(
+                new LambdaQueryWrapper<InterviewChat>()
+                        .eq(InterviewChat::getRecordId, recordId)
+                        .eq(InterviewChat::getScoreStatus, InterviewChat.SCORE_STATUS_DONE)
+                        .ne(InterviewChat::getId, chatId)); // 排除自身
+
+        if (others.isEmpty()) return;
+
+        double avg = others.stream()
+                .mapToInt(c -> c.getSingleScore() != null ? c.getSingleScore() : 0)
+                .average().orElse(0);
+
+        if (avg < 50 && score >= 95) {
+            log.warn("疑似 prompt injection：得分异常偏高 chatId={} score={} 历史均分={} recordId={}",
+                    chatId, score, Math.round(avg), recordId);
+        }
+    }
+
+    /**
+     * 检测候选人回答是否包含 prompt injection 经典 payload。
+     * <p>
+     * 这是输入层纵深防御——即使 system/user 分离失效（如调用旧版模板），也能拦截明显攻击。
+     * 检测到可疑模式时直接拒绝提交，避免恶意文本进入 LLM。
+     * </p>
+     */
+    private void validateAnswerSafety(String answer) {
+        if (answer == null || answer.isBlank()) return;
+
+        // 长度上限（防 token 消耗攻击）
+        if (answer.length() > MAX_ANSWER_LENGTH) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    "回答内容过长，请控制在" + MAX_ANSWER_LENGTH + "字以内");
+        }
+
+        // 经典 prompt injection payload 检测
+        if (PROMPT_INJECTION_PATTERN.matcher(answer).find()) {
+            log.warn("检测到疑似 prompt injection payload，已拒绝");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "回答内容包含无效指令");
+        }
     }
 
     /**

@@ -29,6 +29,7 @@ import java.util.function.Supplier;
 public class AiInvokerImpl implements AiInvoker {
 
     private final ChatClient chatClient;
+    private final ChatClient chatClientNoTools;
     private final RetryTemplate llmRetryTemplate;
     private final CircuitBreakerRegistry cbRegistry;
 
@@ -123,6 +124,65 @@ public class AiInvokerImpl implements AiInvoker {
             throw new BusinessException(5002, "AI 服务调用失败: " + e.getMessage());
         }
     }
+
+    // ==================== System/User 分离调用（防 prompt injection） ====================
+
+    /**
+     * System/User 分离调用 LLM 并返回文本，自动重试+熔断。
+     * <p>
+     * 将评分规则/简历上下文放入 system message，候选人回答放入 user message。
+     * LLM 对 system 角色的指令服从优先级远高于 user 角色，有效防御 prompt injection。
+     * </p>
+     */
+    @Override
+    public String callWithSystem(String systemPrompt, String userInput, String operationName) {
+        return executeWithResilience(
+                () -> chatClientNoTools.prompt()
+                        .system(systemPrompt)
+                        .user(userInput)
+                        .call()
+                        .content(),
+                operationName
+        );
+    }
+
+    /**
+     * System/User 分离调用 LLM 并返回结构化实体，自动重试+熔断。
+     */
+    @Override
+    public <T> T callEntityWithSystem(String systemPrompt, String userInput,
+                                       Class<T> entityType, String operationName) {
+        return executeWithResilience(
+                () -> chatClientNoTools.prompt()
+                        .system(systemPrompt)
+                        .user(userInput)
+                        .call()
+                        .entity(entityType),
+                operationName
+        );
+    }
+
+    /**
+     * System/User 分离流式调用 LLM（熔断保护，不重试）。
+     */
+    @Override
+    public Flux<String> streamWithSystem(String systemPrompt, String userInput, String operationName) {
+        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
+        try {
+            return cb.executeSupplier(() ->
+                    chatClientNoTools.prompt()
+                            .system(systemPrompt)
+                            .user(userInput)
+                            .stream()
+                            .content()
+            );
+        } catch (CallNotPermittedException e) {
+            log.error("LLM 熔断 [{}]，拒绝流式调用", operationName);
+            return Flux.error(new BusinessException(5002, "AI 服务暂时不可用，请稍后重试"));
+        }
+    }
+
+    // ==================== 弹性执行器 ====================
 
     /**
      * 带熔断+重试机制的弹性执行器，保护 LLM 调用
