@@ -124,7 +124,7 @@ onMounted(async () => { detail.value = await getInterviewDetail(recordId) })
 .summary-text { margin-top: 16px; padding: 16px; background: #f5f7fa; border-radius: 8px; }
 .summary-text h3 { margin-bottom: 8px; }
 .chat-list { display: flex; flex-direction: column; gap: 16px; }
-.chat-item { border-left: 4px solid #409eff; }
+.chat-item { border-left: 4px solid #1e80ff; }
 .chat-item.is-unanswered { border-left-color: #e6a23c; }
 .chat-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .chat-index { color: #909399; font-size: 14px; }

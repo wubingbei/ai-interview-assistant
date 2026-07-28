@@ -1,4 +1,4 @@
-package com.aiia.dto;
+package com.aiia.vo;
 
 import lombok.Builder;
 import lombok.Data;

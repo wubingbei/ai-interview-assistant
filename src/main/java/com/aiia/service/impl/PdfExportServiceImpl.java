@@ -1,8 +1,8 @@
 package com.aiia.service.impl;
 
 import com.aiia.constant.PromptTemplates;
-import com.aiia.dto.ChatVO;
-import com.aiia.dto.InterviewDetailVO;
+import com.aiia.vo.ChatVO;
+import com.aiia.vo.InterviewDetailVO;
 import com.aiia.service.InterviewService;
 import com.aiia.service.PdfExportService;
 import com.lowagie.text.*;

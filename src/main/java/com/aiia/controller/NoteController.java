@@ -1,6 +1,6 @@
 package com.aiia.controller;
 
-import com.aiia.dto.NoteVO;
+import com.aiia.vo.NoteVO;
 import com.aiia.entity.NoteCategory;
 import com.aiia.mapper.NoteCategoryMapper;
 import com.aiia.response.Result;

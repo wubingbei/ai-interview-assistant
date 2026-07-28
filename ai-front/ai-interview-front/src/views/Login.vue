@@ -2,7 +2,7 @@
   <div class="login-page">
     <div class="login-card">
       <div class="login-header">
-        <h1>🤖 AI面试助手</h1>
+        <h1>AI面试助手</h1>
         <p>智能模拟面试，助你轻松拿Offer</p>
       </div>
 
@@ -201,7 +201,7 @@ async function handleRegister() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: #f7f8fa;
 }
 .login-card {
   width: 420px;
@@ -209,14 +209,15 @@ async function handleRegister() {
   padding: 40px;
   background: #fff;
   border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e5e7eb;
 }
 .login-header {
   text-align: center;
   margin-bottom: 24px;
 }
-.login-header h1 { font-size: 28px; color: #303133; margin-bottom: 8px; }
-.login-header p { color: #909399; font-size: 14px; }
+.login-header h1 { font-size: 26px; font-weight: 700; color: #1a1a2e; margin-bottom: 8px; letter-spacing: 0.03em; }
+.login-header p { color: #86909c; font-size: 14px; }
 .login-tabs :deep(.el-tabs__nav) { width: 100%; display: flex; }
 .login-tabs :deep(.el-tabs__item) { flex: 1; text-align: center; font-size: 16px; }
 .code-row { display: flex; align-items: center; }
@@ -233,6 +234,8 @@ async function handleRegister() {
     display: flex;
     flex-direction: column;
     justify-content: center;
+    border: none;
+    box-shadow: none;
   }
   .login-header h1 { font-size: 24px; }
   .code-row { flex-direction: column; gap: 10px; }

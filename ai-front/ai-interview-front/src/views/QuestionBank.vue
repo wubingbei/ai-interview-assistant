@@ -2,7 +2,13 @@
   <div class="page-container">
     <div class="page-header">
       <h2 class="page-title">AI题库</h2>
-      <el-button type="primary" :icon="MagicStick" @click="genDialogVisible = true">生成题目</el-button>
+      <div class="header-actions">
+        <el-tag v-if="backgroundPolling" type="warning" effect="plain" size="default">
+          <el-icon class="is-loading"><Loading /></el-icon>
+          正在生成题目…
+        </el-tag>
+        <el-button type="primary" :icon="MagicStick" @click="genDialogVisible = true">生成题目</el-button>
+      </div>
     </div>
 
     <el-card>
@@ -91,6 +97,34 @@
       </template>
     </el-dialog>
 
+    <!-- 生成进度弹窗 -->
+    <el-dialog v-model="progressVisible" title="正在生成题目" width="480px"
+      :close-on-click-modal="false" :close-on-press-escape="false"
+      @close="onProgressDialogClose">
+      <div style="text-align: center; padding: 20px 0">
+        <el-progress :percentage="taskStatus.progress" :stroke-width="20" :text-inside="true"
+          :status="taskStatus.status === 'FAILED' ? 'exception' : taskStatus.status === 'DONE' ? 'success' : ''"
+          style="margin-bottom: 20px" />
+        <p style="color: #606266; font-size: 14px; margin: 12px 0">{{ taskStatus.progressText }}</p>
+        <p style="color: #909399; font-size: 12px">
+          <template v-if="taskStatus.status === 'PROCESSING'">
+            预计生成 {{ taskStatus.totalCount }} 题
+          </template>
+          <template v-else-if="taskStatus.status === 'DONE'">
+            已生成 {{ taskStatus.completedCount }}/{{ taskStatus.totalCount }} 题
+          </template>
+        </p>
+        <p v-if="taskStatus.status === 'FAILED'" style="color: #f56c6c; font-size: 13px; margin-top: 8px">
+          {{ taskStatus.errorMsg }}
+        </p>
+      </div>
+      <template #footer>
+        <el-button v-if="taskStatus.status === 'PROCESSING'" @click="runInBackground">后台运行</el-button>
+        <el-button v-if="taskStatus.status === 'DONE'" type="primary" @click="closeProgressAndRefresh">完成</el-button>
+        <el-button v-if="taskStatus.status === 'FAILED'" type="primary" @click="closeProgress">知道了</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 题目详情弹窗 -->
     <el-dialog v-model="detailVisible" title="题目详情" width="650px">
       <div v-if="detailData">
@@ -107,13 +141,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick } from '@element-plus/icons-vue'
+import { MagicStick, Loading } from '@element-plus/icons-vue'
 import type { FormInstance, FormRules } from 'element-plus'
-import { listQuestions, generateQuestions, getQuestion, deleteQuestion, regenerateAnswer } from '@/api/questionBank'
+import { listQuestions, submitGenerateTask, getGenerateTaskStatus, getQuestion, deleteQuestion, regenerateAnswer } from '@/api/questionBank'
 import { listDocuments } from '@/api/document'
-import type { QuestionVO, DocumentVO } from '@/api/types'
+import type { QuestionVO, DocumentVO, GenerateTaskStatus } from '@/api/types'
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 
 const questions = ref<QuestionVO[]>([])
@@ -151,14 +185,92 @@ async function handleGenerate() {
   if (!valid) return
   generating.value = true
   try {
-    const res = await generateQuestions({
+    const res = await submitGenerateTask({
       documentId: genForm.documentId!, jdTitle: genForm.jdTitle, jdContent: genForm.jdContent,
       questionCount: genForm.questionCount, types: genForm.types.length > 0 ? genForm.types : undefined
     })
-    ElMessage.success(`成功生成 ${res.length} 道题目`)
-    genDialogVisible.value = false; loadData()
+    genDialogVisible.value = false
+    // 打开进度弹窗并开始轮询
+    taskStatus.value = {
+      taskId: res.taskId, status: 'PROCESSING', progress: 0,
+      progressText: '任务已提交', totalCount: genForm.questionCount, completedCount: 0
+    }
+    progressVisible.value = true
+    startPolling(res.taskId)
+  } catch {
+    // 提交失败
   } finally { generating.value = false }
 }
+
+// ========== 异步轮询 ==========
+const progressVisible = ref(false)
+/** 用户点了"后台运行"，弹窗关闭但轮询继续 */
+const backgroundPolling = ref(false)
+const taskStatus = ref<GenerateTaskStatus>({
+  taskId: '', status: 'PROCESSING', progress: 0, progressText: '', totalCount: 0, completedCount: 0
+})
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+function startPolling(taskId: string) {
+  backgroundPolling.value = false
+  if (pollTimer) clearInterval(pollTimer)
+  pollTimer = setInterval(async () => {
+    try {
+      const status = await getGenerateTaskStatus(taskId)
+      taskStatus.value = status
+      if (status.status === 'DONE') {
+        clearInterval(pollTimer!); pollTimer = null
+        ElMessage.success(`成功生成 ${status.completedCount} 道题目`)
+        loadData()
+        if (backgroundPolling.value) {
+          // 后台模式：直接刷新，不再弹窗
+          backgroundPolling.value = false
+        } else {
+          // 弹窗模式：短暂显示完成后自动关闭
+          setTimeout(() => { progressVisible.value = false }, 800)
+        }
+      } else if (status.status === 'FAILED') {
+        clearInterval(pollTimer!); pollTimer = null
+        if (backgroundPolling.value) {
+          ElMessage.error(status.errorMsg || '题库生成失败')
+          backgroundPolling.value = false
+        }
+      }
+    } catch { /* 网络错误，继续轮询 */ }
+  }, 2000)
+}
+
+/** 用户点击对话框 X 关闭 */
+function onProgressDialogClose() {
+  if (taskStatus.value.status === 'PROCESSING') {
+    // 关闭弹窗但保持后台轮询
+    backgroundPolling.value = true
+    ElMessage.info('题目正在后台生成，完成后将自动刷新列表')
+  }
+}
+
+/** 用户点击"后台运行"按钮 */
+function runInBackground() {
+  backgroundPolling.value = true
+  progressVisible.value = false
+  ElMessage.info('题目正在后台生成，完成后将自动刷新列表')
+}
+
+/** 生成完成后点击"完成"按钮 */
+function closeProgressAndRefresh() {
+  progressVisible.value = false
+  loadData()
+}
+
+function closeProgress() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+  backgroundPolling.value = false
+  progressVisible.value = false
+}
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
 
 const detailVisible = ref(false)
 const detailData = ref<QuestionVO | null>(null)
@@ -186,6 +298,12 @@ onMounted(async () => {
 
 <style scoped>
 .filter-bar { margin-bottom: 16px; }
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 
 /* 移动端适配 */
 @media (max-width: 768px) {

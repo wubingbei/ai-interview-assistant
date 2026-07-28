@@ -1,9 +1,9 @@
 package com.aiia.service.impl;
 
 import com.aiia.config.RabbitMQConfig;
-import com.aiia.dto.AnalyzeResumeVO;
+import com.aiia.vo.AnalyzeResumeVO;
 import com.aiia.dto.DocumentProcessMessage;
-import com.aiia.dto.DocumentVO;
+import com.aiia.vo.DocumentVO;
 import com.aiia.entity.Chunk;
 import com.aiia.entity.Document;
 import com.aiia.exception.BusinessException;
@@ -68,6 +68,17 @@ public class DocumentServiceImpl implements DocumentService {
     private static final int MIN_CHUNK_SIZE_CHARS = com.aiia.utils.ChunkConstants.MIN_CHUNK_SIZE_CHARS;
     private static final int MIN_CHUNK_LENGTH_TO_EMBED = com.aiia.utils.ChunkConstants.MIN_CHUNK_LENGTH_TO_EMBED;
 
+    /** 文档类型：简历 */
+    public static final String DOCUMENT_TYPE_RESUME = "RESUME";
+
+    /** 允许上传的文件扩展名白名单 */
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            "pdf", "md", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv"
+    );
+
+    /** 应用层文件大小限制（二次防线，低于 multipart 的 50MB） */
+    private static final long MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20MB
+
     /**
      * 上传文档（简历/JD）
      * 采用同步保存 + 异步处理的设计模式：
@@ -82,25 +93,50 @@ public class DocumentServiceImpl implements DocumentService {
     public DocumentVO uploadDocument(MultipartFile file, Long userId, String title) {
         // 1. 参数校验：检查文件是否为空
         if (file.isEmpty()) throw new BusinessException(ResultCode.PARAM_ERROR, "上传文件不能为空");
-        // 2. 提取文件信息
+
+        // 2. 文件大小校验（应用层二次防线，低于 multipart 的 50MB）
+        if (file.getSize() > MAX_FILE_SIZE_BYTES) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "文件大小不能超过 20MB");
+        }
+
+        // 3. 提取并校验原始文件名
         String originalFilename = file.getOriginalFilename();
-        String extension = FilenameUtils.getExtension(originalFilename).toLowerCase();
-        // 3. 生成唯一存储文件名：UUID + 原始文件名（防止文件名冲突）
-        String storedFilename = UUID.randomUUID() + "_" + originalFilename;
-        // 4. 构建上传目录的绝对路径并标准化
+        if (originalFilename == null || originalFilename.isBlank()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "文件名不能为空");
+        }
+
+        // 4. 清洗文件名（去除路径分隔符和 Windows 非法字符）
+        String safeFilename = originalFilename
+                .replaceAll("[\\\\/:*?\"<>|]", "_")
+                .replaceAll("^[.]+", "_")
+                .replaceAll("\\s+", "_")
+                .trim();
+
+        // 5. 提取扩展名并校验白名单
+        String extension = FilenameUtils.getExtension(safeFilename).toLowerCase();
+        if (!ALLOWED_EXTENSIONS.contains(extension)) {
+            throw new BusinessException(ResultCode.FILE_TYPE_UNSUPPORTED,
+                    "不支持的文件类型: ." + extension + "，仅支持: " + ALLOWED_EXTENSIONS);
+        }
+
+        // 6. 生成唯一存储文件名：UUID + 清洗后的文件名（防止文件名冲突 + 路径遍历）
+        String storedFilename = UUID.randomUUID() + "_" + safeFilename;
+
+        // 7. 构建上传目录的绝对路径并标准化
         Path uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
-        // 5. 创建上传目录（如果不存在）
         try { Files.createDirectories(uploadPath); }
         catch (IOException e) { throw new BusinessException(ResultCode.SYSTEM_ERROR, "创建上传目录失败"); }
-        // 6. 构建目标文件路径
+
+        // 8. 构建目标文件路径并进行路径遍历防御
         Path targetPath = uploadPath.resolve(storedFilename).normalize();
-        // 7. 路径安全校验：防止路径遍历攻击（如 ../../../etc/passwd）
-        if (!targetPath.startsWith(uploadPath)) throw new BusinessException(ResultCode.PARAM_ERROR, "非法路径");
-        // 8. 保存文件到本地磁盘
+        if (!targetPath.startsWith(uploadPath)) throw new BusinessException(ResultCode.PARAM_ERROR, "非法文件路径");
+
+        // 9. 保存文件到本地磁盘
         try { file.transferTo(targetPath.toFile()); }
         catch (IOException e) { throw new BusinessException(ResultCode.SYSTEM_ERROR, "文件保存失败"); }
-        // 9. 将文档处理任务投递到MQ队列，异步处理（读取、切片、向量化等）
-        return enqueueProcess(targetPath.toString(), originalFilename, extension, file.getSize(), userId, title);
+
+        // 10. 将文档处理任务投递到MQ队列，异步处理
+        return enqueueProcess(targetPath.toString(), safeFilename, extension, file.getSize(), userId, title);
     }
 
     /**
@@ -155,6 +191,7 @@ public class DocumentServiceImpl implements DocumentService {
         document.setTitle(StringUtils.hasText(title) ? title : fileName);  // 标题优先使用传入值，否则使用文件名
         document.setFileName(fileName);
         document.setFileType(fileType);
+        document.setDocumentType(DOCUMENT_TYPE_RESUME);
         document.setFileSize(fileSize);
         document.setFilePath(filePath);
         document.setStatus(1);  // 状态码：1=处理中
@@ -255,6 +292,7 @@ public class DocumentServiceImpl implements DocumentService {
                 c.getMetadata().put("document_id", documentId);
                 c.getMetadata().put("chunk_index", i);
                 c.getMetadata().put("file_name", fileName);
+                c.getMetadata().put("document_type", DOCUMENT_TYPE_RESUME);
                 chunks.set(i, c);
                 // 构建数据库记录
                 String text = c.getText();

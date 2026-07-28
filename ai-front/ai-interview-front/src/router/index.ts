@@ -55,24 +55,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '知识库' }
       },
       {
-        path: 'notes/new',
-        name: 'NoteCreate',
-        component: () => import('@/views/NoteEditor.vue'),
-        meta: { title: '新建笔记' }
-      },
-      {
-        path: 'notes/:id',
-        name: 'NoteDetail',
-        component: () => import('@/views/NoteEditor.vue'),
-        meta: { title: '笔记详情' }
-      },
-      {
-        path: 'notes/:id/edit',
-        name: 'NoteEdit',
-        component: () => import('@/views/NoteEditor.vue'),
-        meta: { title: '编辑笔记' }
-      },
-      {
         path: 'questions',
         name: 'QuestionBank',
         component: () => import('@/views/QuestionBank.vue'),

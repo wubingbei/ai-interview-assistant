@@ -6,25 +6,26 @@
     </div>
     <el-card>
       <el-table :data="interviews" v-loading="loading" empty-text="暂无面试记录" class="desktop-table">
-        <el-table-column prop="jdTitle" label="岗位名称" min-width="200" show-overflow-tooltip />
-        <el-table-column label="状态" width="100">
+        <el-table-column prop="jdTitle" label="岗位名称" min-width="240" show-overflow-tooltip />
+        <el-table-column label="状态" min-width="110">
           <template #default="{ row }">
             <el-tag :type="row.status === 0 ? 'warning' : 'success'" size="small">{{ row.status === 0 ? '进行中' : '已结束' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="questionCount" label="题数" width="80" />
-        <el-table-column prop="totalScore" label="总分" width="80">
+        <el-table-column prop="questionCount" label="题数" min-width="90" />
+        <el-table-column prop="totalScore" label="总分" min-width="90">
           <template #default="{ row }">
             <span :style="{ color: row.totalScore >= 80 ? '#67c23a' : row.totalScore >= 60 ? '#e6a23c' : '#f56c6c' }">{{ row.totalScore }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="createdTime" label="创建时间" width="170">
+        <el-table-column prop="createdTime" label="创建时间" min-width="180">
           <template #default="{ row }">{{ formatTime(row.createdTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="160">
+        <el-table-column label="操作" min-width="180">
           <template #default="{ row }">
             <el-button v-if="row.status === 0" type="primary" size="small" @click="$router.push(`/interview/${row.id}`)">继续</el-button>
             <el-button v-else type="primary" size="small" @click="$router.push(`/interview/${row.id}/review`)">查看</el-button>
+            <el-button type="danger" size="small" plain @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -52,6 +53,7 @@
           <div class="mc-actions">
             <el-button v-if="item.status === 0" type="primary" size="small" @click.stop="$router.push(`/interview/${item.id}`)">继续</el-button>
             <el-button v-else type="primary" size="small" @click.stop="$router.push(`/interview/${item.id}/review`)">查看</el-button>
+            <el-button type="danger" size="small" plain @click.stop="handleDelete(item)">删除</el-button>
           </div>
         </div>
       </div>
@@ -65,7 +67,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import { listInterviews } from '@/api/interview'
+import { ElMessageBox } from 'element-plus'
+import { listInterviews, deleteInterview } from '@/api/interview'
 import type { InterviewListItemVO } from '@/api/types'
 
 const interviews = ref<InterviewListItemVO[]>([])
@@ -83,6 +86,22 @@ async function loadData() {
     interviews.value = res.records
     total.value = res.total
   } finally { loading.value = false }
+}
+
+async function handleDelete(row: InterviewListItemVO) {
+  try {
+    await ElMessageBox.confirm(`确定删除面试「${row.jdTitle}」？删除后无法恢复。`, '确认删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    })
+  } catch {
+    return // 用户取消
+  }
+  try {
+    await deleteInterview(row.id)
+    await loadData()
+  } catch { /* 错误已在拦截器处理 */ }
 }
 
 onMounted(loadData)

@@ -11,7 +11,6 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.content.Media;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.stereotype.Service;
-import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -30,6 +29,7 @@ public class AiInvokerImpl implements AiInvoker {
 
     private final ChatClient chatClient;
     private final ChatClient chatClientNoTools;
+    private final ChatClient chatClientQaNoTools;
     private final RetryTemplate llmRetryTemplate;
     private final CircuitBreakerRegistry cbRegistry;
 
@@ -69,62 +69,6 @@ public class AiInvokerImpl implements AiInvoker {
         );
     }
 
-    /**
-     * 流式调用 LLM（熔断保护，不重试——流式场景下重试会导致客户端收到重复数据）
-     *
-     * @param prompt        提示词
-     * @param operationName 操作名称
-     * @return 流式响应 Flux
-     */
-    @Override
-    public Flux<String> stream(String prompt, String operationName) {
-        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
-        try {
-            return cb.executeSupplier(() ->
-                    chatClient.prompt().user(prompt).stream().content()
-            );
-        } catch (CallNotPermittedException e) {
-            log.error("LLM 熔断 [{}]，拒绝流式调用", operationName);
-            return Flux.error(new BusinessException(5002, "AI 服务暂时不可用，请稍后重试"));
-        }
-    }
-
-    /**
-     * 多模态调用 LLM（文本 + 图片），只熔断不重试。
-     *
-     * @param textPrompt    文本提示词
-     * @param mediaList     图片列表（空或 null 时退化为纯文本调用）
-     * @param operationName 操作名称
-     * @return LLM 返回的文本
-     */
-    @Override
-    public String callMultimodal(String textPrompt, List<Media> mediaList, String operationName) {
-        if (mediaList == null || mediaList.isEmpty()) {
-            return call(textPrompt, operationName);
-        }
-
-        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
-        try {
-            return cb.executeSupplier(() ->
-                    chatClient.prompt()
-                            .user(u -> {
-                                u.text(textPrompt);
-                                mediaList.forEach(u::media);
-                            })
-                            .call()
-                            .content()
-            );
-        } catch (CallNotPermittedException e) {
-            log.error("LLM 熔断 [{}]，拒绝多模态调用", operationName);
-            throw new BusinessException(5002, "AI 服务暂时不可用，请稍后重试");
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("LLM 多模态调用失败 [{}]", operationName, e);
-            throw new BusinessException(5002, "AI 服务调用失败: " + e.getMessage());
-        }
-    }
-
     // ==================== System/User 分离调用（防 prompt injection） ====================
 
     /**
@@ -162,23 +106,50 @@ public class AiInvokerImpl implements AiInvoker {
         );
     }
 
+    // ==================== QA 专用（防注入 + 无工具） ====================
+
     /**
-     * System/User 分离流式调用 LLM（熔断保护，不重试）。
+     * QA 专用：system/user 分离 + 无工具回调，自动重试+熔断。
      */
     @Override
-    public Flux<String> streamWithSystem(String systemPrompt, String userInput, String operationName) {
-        CircuitBreaker cb = cbRegistry.circuitBreaker(operationName);
+    public String callQa(String systemContext, String userQuestion) {
+        return executeWithResilience(
+                () -> chatClientQaNoTools.prompt()
+                        .system(systemContext)
+                        .user(userQuestion)
+                        .call()
+                        .content(),
+                "qaAsk"
+        );
+    }
+
+    /**
+     * QA 多模态专用：使用无工具回调的 ChatClient，只熔断不重试。
+     */
+    @Override
+    public String callQaMultimodal(String textPrompt, List<Media> mediaList) {
+        if (mediaList == null || mediaList.isEmpty()) {
+            return callQa(textPrompt, textPrompt); // fallback unlikely; media path expects media
+        }
+        CircuitBreaker cb = cbRegistry.circuitBreaker("qaAsk");
         try {
             return cb.executeSupplier(() ->
-                    chatClientNoTools.prompt()
-                            .system(systemPrompt)
-                            .user(userInput)
-                            .stream()
+                    chatClientQaNoTools.prompt()
+                            .user(u -> {
+                                u.text(textPrompt);
+                                mediaList.forEach(u::media);
+                            })
+                            .call()
                             .content()
             );
         } catch (CallNotPermittedException e) {
-            log.error("LLM 熔断 [{}]，拒绝流式调用", operationName);
-            return Flux.error(new BusinessException(5002, "AI 服务暂时不可用，请稍后重试"));
+            log.error("LLM 熔断 [qaAsk]，拒绝多模态调用");
+            throw new BusinessException(5002, "AI 服务暂时不可用，请稍后重试");
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("LLM QA 多模态调用失败", e);
+            throw new BusinessException(5002, "AI 服务调用失败: " + e.getMessage());
         }
     }
 

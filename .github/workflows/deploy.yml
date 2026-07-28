@@ -63,7 +63,7 @@ jobs:
           fi
           echo "jar=$FILE" >> $GITHUB_OUTPUT
 
-      # 上传jar包（修正版本号 v0.1.7）
+      # 上传jar包（target 改为目录，避免 scp-action 把目标当成文件夹创建导致残留）
       - name: 上传jar包
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -71,7 +71,7 @@ jobs:
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: ${{ steps.find_jar.outputs.jar }}
-          target: "/opt/project/aiia/app.jar"
+          target: "/opt/project/aiia/"
 
       - name: 重启后端服务
         uses: appleboy/ssh-action@v1.2.5

@@ -2,7 +2,6 @@ package com.aiia.service;
 
 import com.aiia.exception.BusinessException;
 import org.springframework.ai.content.Media;
-import reactor.core.publisher.Flux;
 
 import java.util.List;
 
@@ -36,25 +35,6 @@ public interface AiInvoker {
      */
     <T> T callEntity(String prompt, Class<T> entityType, String operationName);
 
-    /**
-     * 流式调用 LLM（熔断保护，不重试——流式场景下重试会导致客户端收到重复数据）
-     *
-     * @param prompt        提示词
-     * @param operationName 操作名称
-     * @return 流式响应 Flux
-     */
-    Flux<String> stream(String prompt, String operationName);
-
-    /**
-     * 多模态调用 LLM（文本 + 图片），只熔断不重试。
-     *
-     * @param textPrompt    文本提示词
-     * @param mediaList     图片列表（空或 null 时退化为纯文本调用）
-     * @param operationName 操作名称
-     * @return LLM 返回的文本
-     */
-    String callMultimodal(String textPrompt, List<Media> mediaList, String operationName);
-
     // ==================== System/User 分离调用（防 prompt injection） ====================
 
     /**
@@ -71,8 +51,20 @@ public interface AiInvoker {
      */
     <T> T callEntityWithSystem(String systemPrompt, String userInput, Class<T> entityType, String operationName);
 
+    // ==================== QA 专用（防注入 + 无工具） ====================
+
     /**
-     * System/User 分离流式调用 LLM（熔断保护，不重试）。
+     * QA 专用：system/user 分离 + 无工具回调。
+     * <p>
+     * 知识库上下文 + 对话历史进 system，只有当前用户问题进 user。
+     * 使用 {@code chatClientQaNoTools} 代码级杜绝 MCP 工具调用。
+     * </p>
      */
-    Flux<String> streamWithSystem(String systemPrompt, String userInput, String operationName);
+    String callQa(String systemContext, String userQuestion);
+
+    /**
+     * QA 多模态专用：文本 + 图片，使用无工具回调的 ChatClient。
+     * 用于 askWithFiles 场景，上传文件内容已拼入 textPrompt。
+     */
+    String callQaMultimodal(String textPrompt, List<Media> mediaList);
 }

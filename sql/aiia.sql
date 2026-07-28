@@ -11,7 +11,7 @@
  Target Server Version : 80034 (8.0.34)
  File Encoding         : 65001
 
- Date: 13/07/2026 18:28:23
+ Date: 25/07/2026 22:54:06
 */
 
 SET NAMES utf8mb4;
@@ -31,12 +31,14 @@ CREATE TABLE `interview_chat`  (
   `single_score` int NULL DEFAULT 0 COMMENT '单题得分0-100',
   `standard_answer` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '标准满分回答模板',
   `suggestion` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '回答优化建议、不足点评',
+  `score_status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'PENDING' COMMENT '评分状态: PENDING=待评分, SCORING=评分中, DONE=已完成, FAILED=失败',
+  `retry_count` int NULL DEFAULT 0 COMMENT '评分重试次数',
   `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
   `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_record_id`(`record_id` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 14 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试单轮问答记录' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 26 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试单轮问答记录' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for interview_record
@@ -54,22 +56,12 @@ CREATE TABLE `interview_record`  (
   `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `question_count` int NOT NULL DEFAULT 5 COMMENT '本场面试题目总数',
+  `preference` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '面试偏好（用户自由描述，LLM自行理解）',
+  `resume_context` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '面试用简历全文+参考知识上下文（创建时缓存）',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试会话总记录' ROW_FORMAT = Dynamic;
-
--- ALTER: 评分状态字段（异步评分后不再靠 score IS NULL 判断状态）
-ALTER TABLE interview_chat ADD COLUMN score_status varchar(20) NOT NULL DEFAULT 'PENDING'
-    COMMENT '评分状态: PENDING=待评分, SCORING=评分中, DONE=已完成, FAILED=失败' AFTER suggestion;
-
--- ALTER: 评分重试次数（调度器自动重试用）
-ALTER TABLE interview_chat ADD COLUMN retry_count INT DEFAULT 0 COMMENT '评分重试次数' AFTER score_status;
-
-
--- ALTER: 面试偏好 + 简历上下文缓存（若已建表则手动执行）
-ALTER TABLE interview_record ADD COLUMN preference varchar(512) NULL COMMENT '面试偏好（用户自由描述，LLM自行理解）' AFTER question_count;
-ALTER TABLE interview_record ADD COLUMN resume_context text NULL COMMENT '面试用简历全文+参考知识上下文（创建时缓存）' AFTER preference;
+) ENGINE = InnoDB AUTO_INCREMENT = 7 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试会话总记录' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for interview_resume
@@ -84,7 +76,7 @@ CREATE TABLE `interview_resume`  (
   UNIQUE INDEX `uk_record_doc`(`record_id` ASC, `document_id` ASC) USING BTREE,
   INDEX `idx_record_id`(`record_id` ASC) USING BTREE,
   INDEX `idx_document_id`(`document_id` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 4 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试-简历绑定关系' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 7 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '面试-简历绑定关系' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for kb_chunk
@@ -103,7 +95,7 @@ CREATE TABLE `kb_chunk`  (
   INDEX `idx_document_id`(`document_id` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE,
   FULLTEXT INDEX `ft_content`(`content`) WITH PARSER `ngram`
-) ENGINE = InnoDB AUTO_INCREMENT = 14 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历文本切片' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 19 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历文本切片' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for kb_document
@@ -115,6 +107,7 @@ CREATE TABLE `kb_document`  (
   `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '' COMMENT '自定义简历标题',
   `file_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '原始文件名',
   `file_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '文件类型：pdf/txt/md/docx',
+  `document_type` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT 'RESUME' COMMENT '文档类型: RESUME=简历, KNOWLEDGE_BASE=知识库笔记',
   `file_size` bigint NOT NULL DEFAULT 0 COMMENT '文件大小(字节)',
   `file_path` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '本地存储路径',
   `status` tinyint NOT NULL DEFAULT 1 COMMENT '文件处理状态：1处理中，2完成，3失败',
@@ -128,7 +121,46 @@ CREATE TABLE `kb_document`  (
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 8 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历知识库文档' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 11 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历知识库文档' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for kb_note
+-- ----------------------------
+DROP TABLE IF EXISTS `kb_note`;
+CREATE TABLE `kb_note`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '所属用户ID',
+  `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记标题',
+  `content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记正文（Markdown）',
+  `summary` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '笔记摘要（AI自动生成）',
+  `tags` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '标签，逗号分隔',
+  `category_id` bigint NULL DEFAULT NULL COMMENT '分类ID，关联kb_note_category.id',
+  `is_pinned` tinyint NOT NULL DEFAULT 0 COMMENT '是否置顶：0否，1是',
+  `document_id` bigint NULL DEFAULT NULL COMMENT '关联的向量文档ID（kb_document.id），用于RAG检索',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
+  INDEX `idx_category_id`(`category_id` ASC) USING BTREE,
+  INDEX `idx_document_id`(`document_id` ASC) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '个人知识库笔记' ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for kb_note_category
+-- ----------------------------
+DROP TABLE IF EXISTS `kb_note_category`;
+CREATE TABLE `kb_note_category`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '所属用户ID',
+  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '分类名称',
+  `sort_order` int NOT NULL DEFAULT 0 COMMENT '排序序号',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '笔记分类' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
 -- Table structure for prompt_template
@@ -144,7 +176,40 @@ CREATE TABLE `prompt_template`  (
   `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_name`(`name` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 10 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'LLM 提示词模板（默认值由应用启动时自动灌入）' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB AUTO_INCREMENT = 21 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'LLM 提示词模板（默认值由应用启动时自动灌入）' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for qa_message
+-- ----------------------------
+DROP TABLE IF EXISTS `qa_message`;
+CREATE TABLE `qa_message`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `session_id` bigint NOT NULL COMMENT '所属会话ID qa_session.id',
+  `question` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '用户问题',
+  `answer` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT 'AI 回答',
+  `sources_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '引用来源 JSON',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_session_id`(`session_id` ASC) USING BTREE,
+  INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'Q&A 消息' ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for qa_session
+-- ----------------------------
+DROP TABLE IF EXISTS `qa_session`;
+CREATE TABLE `qa_session`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '所属用户ID',
+  `title` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '新对话' COMMENT '会话标题',
+  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
+  INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'Q&A 会话' ROW_FORMAT = Dynamic;
 
 -- ----------------------------
 -- Table structure for question_bank
@@ -165,7 +230,7 @@ CREATE TABLE `question_bank`  (
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_question_type`(`question_type` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 19 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'AI题库' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 22 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'AI题库' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for resume_analysis
@@ -185,7 +250,7 @@ CREATE TABLE `resume_analysis`  (
   `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_document_id`(`document_id` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 9 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历AI解析结果缓存' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 11 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '简历AI解析结果缓存' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for user
@@ -205,45 +270,29 @@ CREATE TABLE `user`  (
   UNIQUE INDEX `uk_email`(`email` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_is_deleted`(`is_deleted` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '用户表' ROW_FORMAT = Dynamic;
-
--- ----------------------------
--- Table structure for kb_note_category（笔记分类）
--- ----------------------------
-DROP TABLE IF EXISTS `kb_note_category`;
-CREATE TABLE `kb_note_category`  (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `user_id` bigint NOT NULL COMMENT '所属用户ID',
-  `name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '分类名称',
-  `sort_order` int NOT NULL DEFAULT 0 COMMENT '排序序号',
-  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
-  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `idx_user_id`(`user_id` ASC) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '笔记分类';
-
--- ----------------------------
--- Table structure for kb_note（个人笔记）
--- ----------------------------
-DROP TABLE IF EXISTS `kb_note`;
-CREATE TABLE `kb_note`  (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-  `user_id` bigint NOT NULL COMMENT '所属用户ID',
-  `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记标题',
-  `content` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔记正文（Markdown）',
-  `summary` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '笔记摘要（AI自动生成）',
-  `tags` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '标签，逗号分隔',
-  `category_id` bigint NULL DEFAULT NULL COMMENT '分类ID，关联kb_note_category.id',
-  `is_pinned` tinyint NOT NULL DEFAULT 0 COMMENT '是否置顶：0否，1是',
-  `document_id` bigint NULL DEFAULT NULL COMMENT '关联的向量文档ID（kb_document.id），用于RAG检索',
-  `is_deleted` tinyint NOT NULL DEFAULT 0 COMMENT '逻辑删除',
-  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`) USING BTREE,
-  INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
-  INDEX `idx_category_id`(`category_id` ASC) USING BTREE,
-  INDEX `idx_document_id`(`document_id` ASC) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '个人知识库笔记';
+) ENGINE = InnoDB AUTO_INCREMENT = 3 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '用户表' ROW_FORMAT = DYNAMIC;
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- ----------------------------
+-- Table structure for question_generate_task (v2.0 异步题库生成)
+-- ----------------------------
+DROP TABLE IF EXISTS `question_generate_task`;
+CREATE TABLE `question_generate_task` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `task_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '任务唯一标识(UUID)',
+  `user_id` bigint NOT NULL COMMENT '所属用户',
+  `status` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'PROCESSING' COMMENT '状态: PROCESSING/DONE/FAILED',
+  `progress` int NOT NULL DEFAULT 0 COMMENT '进度 0-100',
+  `progress_text` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '当前阶段描述',
+  `total_count` int NOT NULL DEFAULT 0 COMMENT '计划生成题目数',
+  `completed_count` int NOT NULL DEFAULT 0 COMMENT '已完成题目数',
+  `result_json` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '完成后存储的题目列表JSON',
+  `error_msg` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '失败原因',
+  `request_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '原始请求参数快照',
+  `created_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_task_id`(`task_id` ASC) USING BTREE,
+  INDEX `idx_user_id`(`user_id` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '题库生成任务表';

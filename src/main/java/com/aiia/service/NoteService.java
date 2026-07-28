@@ -1,6 +1,6 @@
 package com.aiia.service;
 
-import com.aiia.dto.NoteVO;
+import com.aiia.vo.NoteVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 /**

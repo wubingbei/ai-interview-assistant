@@ -3,7 +3,7 @@ package com.aiia.service.impl;
 import com.aiia.utils.JwtUtil;
 import com.aiia.constant.PromptTemplates;
 import com.aiia.dto.LoginResponse;
-import com.aiia.dto.UserProfileVO;
+import com.aiia.vo.UserProfileVO;
 import com.aiia.entity.User;
 import com.aiia.exception.BusinessException;
 import com.aiia.mapper.UserMapper;

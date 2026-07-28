@@ -1,9 +1,10 @@
 package com.aiia.controller;
 
 import com.aiia.dto.GenerateQuestionRequest;
-import com.aiia.dto.QuestionVO;
+import com.aiia.vo.QuestionVO;
 import com.aiia.response.Result;
 import com.aiia.service.QuestionBankService;
+import com.aiia.vo.QuestionGenerateTaskVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -12,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * AI题库接口
@@ -26,15 +28,25 @@ public class QuestionBankController {
     private final HttpServletRequest request;
 
     /**
-     * AI批量生成面试题
+     * AI批量生成面试题（异步：立即返回 taskId，MQ 后台生成）
      */
     @PostMapping("/generate")
-    public Result<List<QuestionVO>> generate(@Valid @RequestBody GenerateQuestionRequest req) {
+    public Result<Map<String, String>> generate(@Valid @RequestBody GenerateQuestionRequest req) {
         Long userId = (Long) request.getAttribute("userId");
-        log.info("生成题库: userId={}, jdTitle={}, count={}, types={}",
+        log.info("提交题库生成任务: userId={}, jdTitle={}, count={}, types={}",
                 userId, req.getJdTitle(), req.getQuestionCount(), req.getTypes());
-        List<QuestionVO> list = questionBankService.generateQuestions(req, userId);
-        return Result.ok(list);
+        String taskId = questionBankService.submitGenerateTask(req, userId);
+        return Result.ok(Map.of("taskId", taskId));
+    }
+
+    /**
+     * 查询生成任务状态（供前端轮询）
+     */
+    @GetMapping("/generate/{taskId}/status")
+    public Result<QuestionGenerateTaskVO> getTaskStatus(@PathVariable String taskId) {
+        Long userId = (Long) request.getAttribute("userId");
+        QuestionGenerateTaskVO vo = questionBankService.getTaskStatus(taskId, userId);
+        return Result.ok(vo);
     }
 
     /**

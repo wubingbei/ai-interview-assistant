@@ -1,6 +1,8 @@
 package com.aiia.controller;
 
-import com.aiia.dto.*;
+import com.aiia.dto.PasteTextRequest;
+import com.aiia.vo.AnalyzeResumeVO;
+import com.aiia.vo.DocumentVO;
 import com.aiia.response.Result;
 import com.aiia.service.DocumentService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;

@@ -123,6 +123,7 @@ export interface SubmitAnswerRequest {
 }
 
 export interface AnswerResultVO {
+  scoringStatus?: string  // PENDING=异步评分中, DONE=同步完成
   score?: number
   standardAnswer?: string
   suggestion?: string
@@ -147,6 +148,7 @@ export interface ChatVO {
   singleScore: number
   standardAnswer: string
   suggestion: string
+  scoreStatus: string  // PENDING=待评分, SCORING=评分中, DONE=已完成, FAILED=评分失败
   createdTime: string
 }
 
@@ -171,6 +173,15 @@ export interface InterviewListItemVO {
   createdTime: string
 }
 
+/** 单题评分轮询响应 */
+export interface ScoreVO {
+  chatId: number
+  scoreStatus: string  // PENDING=待评分, SCORING=评分中, DONE=已完成, FAILED=失败
+  score?: number
+  standardAnswer?: string
+  suggestion?: string
+}
+
 // ==================== AI题库 ====================
 
 export interface GenerateQuestionRequest {
@@ -191,17 +202,47 @@ export interface QuestionVO {
   createdTime: string
 }
 
+/** 题库生成任务状态（供轮询） */
+export interface GenerateTaskStatus {
+  taskId: string
+  status: string        // PROCESSING/DONE/FAILED
+  progress: number       // 0-100
+  progressText: string   // 当前阶段描述
+  totalCount: number
+  completedCount: number
+  questions?: QuestionVO[]
+  errorMsg?: string
+}
+
 // ==================== RAG问答 ====================
 
 export interface AskRequest {
   question: string
-  history?: { question: string; answer: string }[]
+  sessionId?: number
 }
 
 export interface AskResponse {
   question: string
   answer: string
   sources: AskSource[]
+  sessionId: number
+  messages: QaMessageVO[]
+}
+
+export interface QaSessionVO {
+  id: number
+  title: string
+  messageCount: number
+  createdTime: string
+  updatedTime: string
+}
+
+export interface QaMessageVO {
+  id: number
+  question: string
+  answer: string
+  sources: AskSource[]
+  createdTime: string
 }
 
 // ==================== 笔记/知识库 ====================

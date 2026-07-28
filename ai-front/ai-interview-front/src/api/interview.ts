@@ -1,25 +1,11 @@
-import { get, post } from '@/utils/request'
-import type { Page, CreateInterviewRequest, StartInterviewVO, SubmitAnswerRequest, AnswerResultVO, InterviewDetailVO, InterviewListItemVO } from './types'
+import { get, post, del } from '@/utils/request'
+import type { Page, CreateInterviewRequest, StartInterviewVO, SubmitAnswerRequest, AnswerResultVO, InterviewDetailVO, InterviewListItemVO, ScoreVO } from './types'
 
 export function createInterview(data: CreateInterviewRequest) {
   return post<StartInterviewVO>('/interview/create', data)
 }
 export function submitAnswer(data: SubmitAnswerRequest) {
   return post<AnswerResultVO>('/interview/answer', data)
-}
-
-/** SSE 流式提交回答 — 返回原始 fetch Response，由调用方读取 ReadableStream */
-export function submitAnswerStream(data: SubmitAnswerRequest, signal?: AbortSignal): Promise<Response> {
-  const token = localStorage.getItem('token')
-  return fetch('/aiia-api/interview/answer/stream', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
-    },
-    body: JSON.stringify(data),
-    signal
-  })
 }
 
 export function getInterviewDetail(recordId: number) {
@@ -30,6 +16,21 @@ export function listInterviews(page: number = 1, size: number = 10) {
 }
 export function endInterview(recordId: number) {
   return post<AnswerResultVO>(`/interview/${recordId}/end`)
+}
+
+/** 轮询单题评分结果（SSE 中断后的轻量恢复） */
+export function getChatScore(chatId: number) {
+  return get<ScoreVO>(`/interview/chats/${chatId}/score`)
+}
+
+/** 评分失败后重试 */
+export function retryChatScore(chatId: number) {
+  return post<ScoreVO>(`/interview/chats/${chatId}/retry-score`)
+}
+
+/** 删除面试（逻辑删除） */
+export function deleteInterview(recordId: number) {
+  return del<void>(`/interview/${recordId}`)
 }
 
 /** 导出面试 PDF 报告（使用 fetch 直接下载二进制，避免 axios 拦截器干扰） */

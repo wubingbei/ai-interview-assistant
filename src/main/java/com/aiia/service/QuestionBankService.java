@@ -1,10 +1,9 @@
 package com.aiia.service;
 
 import com.aiia.dto.GenerateQuestionRequest;
-import com.aiia.dto.QuestionVO;
+import com.aiia.vo.QuestionGenerateTaskVO;
+import com.aiia.vo.QuestionVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-
-import java.util.List;
 
 /**
  * AI题库服务接口
@@ -12,9 +11,14 @@ import java.util.List;
 public interface QuestionBankService {
 
     /**
-     * 根据JD和简历 AI批量生成面试题
+     * 提交题库生成任务（异步），返回 taskId 供前端轮询
      */
-    List<QuestionVO> generateQuestions(GenerateQuestionRequest request, Long userId);
+    String submitGenerateTask(GenerateQuestionRequest request, Long userId);
+
+    /**
+     * 查询生成任务状态
+     */
+    QuestionGenerateTaskVO getTaskStatus(String taskId, Long userId);
 
     /**
      * 分页查询题库，可按类型过滤

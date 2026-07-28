@@ -27,6 +27,9 @@ public class Document {
     /** 文件扩展名: pdf/md/txt/docx 等 */
     private String fileType;
 
+    /** 文档类型: RESUME=简历, KNOWLEDGE_BASE=知识库笔记 */
+    private String documentType;
+
     /** 文件大小（字节） */
     private Long fileSize;
 

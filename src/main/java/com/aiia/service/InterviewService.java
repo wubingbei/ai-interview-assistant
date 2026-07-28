@@ -1,8 +1,13 @@
 package com.aiia.service;
 
-import com.aiia.dto.*;
+import com.aiia.dto.CreateInterviewRequest;
+import com.aiia.dto.SubmitAnswerRequest;
+import com.aiia.vo.AnswerResultVO;
+import com.aiia.vo.InterviewDetailVO;
+import com.aiia.vo.InterviewListItemVO;
+import com.aiia.vo.ScoreVO;
+import com.aiia.vo.StartInterviewVO;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * 模拟面试服务接口
@@ -18,11 +23,6 @@ public interface InterviewService {
      * 提交回答：打分 + 生成下一题（或结束面试）
      */
     AnswerResultVO submitAnswer(SubmitAnswerRequest request, Long userId);
-
-    /**
-     * 流式提交回答：SSE 实时推送评分过程
-     */
-    void submitAnswerStream(SubmitAnswerRequest request, Long userId, SseEmitter emitter);
 
     /**
      * 面试详情（含全部问答记录）
@@ -48,4 +48,9 @@ public interface InterviewService {
      * 重新触发评分（仅 FAILED 状态可调用）
      */
     ScoreVO retryChatScore(Long chatId, Long userId);
+
+    /**
+     * 删除面试（逻辑删除 interview_record + 级联 interview_chat）
+     */
+    void deleteInterview(Long recordId, Long userId);
 }

@@ -28,4 +28,19 @@ public interface ChunkMapper extends BaseMapper<Chunk> {
             + "ORDER BY relevance DESC "
             + "LIMIT #{limit}")
     List<Chunk> fulltextSearch(@Param("keyword") String keyword, @Param("limit") int limit);
+
+    /**
+     * MySQL FULLTEXT 关键词检索（按文档类型过滤）
+     * JOIN kb_document 过滤 document_type，仅检索指定类型的文档切片
+     */
+    @Select("SELECT c.*, MATCH(c.content) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE) AS relevance "
+            + "FROM kb_chunk c "
+            + "JOIN kb_document d ON c.document_id = d.id "
+            + "WHERE MATCH(c.content) AGAINST(#{keyword} IN NATURAL LANGUAGE MODE) "
+            + "AND c.is_deleted = 0 "
+            + "AND d.document_type = #{docType} "
+            + "AND d.is_deleted = 0 "
+            + "ORDER BY relevance DESC "
+            + "LIMIT #{limit}")
+    List<Chunk> fulltextSearchByType(@Param("keyword") String keyword, @Param("docType") String docType, @Param("limit") int limit);
 }

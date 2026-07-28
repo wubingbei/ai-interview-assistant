@@ -129,6 +129,53 @@ public class RabbitMQConfig {
                 .with(INTERVIEW_SCORE_ROUTING_KEY);
     }
 
+    // ======== 题库生成队列 ========
+    public static final String QUESTION_GENERATE_QUEUE = "question.generate.queue";
+    public static final String QUESTION_GENERATE_EXCHANGE = "question.generate.exchange";
+    public static final String QUESTION_GENERATE_ROUTING_KEY = "question.generate";
+    public static final String QUESTION_GENERATE_DLQ_QUEUE = "question.generate.dlq";
+    public static final String QUESTION_GENERATE_DLX_EXCHANGE = "question.generate.dlx.exchange";
+    public static final String QUESTION_GENERATE_DLX_ROUTING_KEY = "question.generate.dlq";
+
+    @Bean
+    public Queue questionGenerateQueue() {
+        return QueueBuilder.durable(QUESTION_GENERATE_QUEUE)
+                .withArgument("x-dead-letter-exchange", QUESTION_GENERATE_DLX_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", QUESTION_GENERATE_DLX_ROUTING_KEY)
+                .build();
+    }
+
+    @Bean
+    public Queue questionGenerateDlq() {
+        return QueueBuilder.durable(QUESTION_GENERATE_DLQ_QUEUE).build();
+    }
+
+    @Bean
+    public TopicExchange questionGenerateDlxExchange() {
+        return new TopicExchange(QUESTION_GENERATE_DLX_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Binding questionGenerateDlqBinding() {
+        return BindingBuilder
+                .bind(questionGenerateDlq())
+                .to(questionGenerateDlxExchange())
+                .with(QUESTION_GENERATE_DLX_ROUTING_KEY);
+    }
+
+    @Bean
+    public TopicExchange questionGenerateExchange() {
+        return new TopicExchange(QUESTION_GENERATE_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Binding questionGenerateBinding() {
+        return BindingBuilder
+                .bind(questionGenerateQueue())
+                .to(questionGenerateExchange())
+                .with(QUESTION_GENERATE_ROUTING_KEY);
+    }
+
     // ======== 全局 ========
 
     /**

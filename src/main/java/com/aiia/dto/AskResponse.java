@@ -1,8 +1,11 @@
 package com.aiia.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.Builder;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -21,6 +24,13 @@ public class AskResponse {
     /** 引用来源列表 */
     private List<Source> sources;
 
+    /** 会话ID */
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long sessionId;
+
+    /** 当前会话全部消息（含本条） */
+    private List<MessageVO> messages;
+
     /**
      * 引用来源
      */
@@ -37,5 +47,19 @@ public class AskResponse {
         private String snippet;
         /** 相似度分数 */
         private Double score;
+    }
+
+    /**
+     * 会话消息
+     */
+    @Data
+    @Builder
+    public static class MessageVO {
+        @JsonSerialize(using = ToStringSerializer.class)
+        private Long id;
+        private String question;
+        private String answer;
+        private List<Source> sources;
+        private LocalDateTime createdTime;
     }
 }

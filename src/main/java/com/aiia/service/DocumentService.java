@@ -1,8 +1,8 @@
 package com.aiia.service;
 
-import com.aiia.dto.AnalyzeResumeVO;
+import com.aiia.vo.AnalyzeResumeVO;
 import com.aiia.dto.DocumentProcessMessage;
-import com.aiia.dto.DocumentVO;
+import com.aiia.vo.DocumentVO;
 import com.aiia.entity.Document;
 import com.aiia.exception.BusinessException;
 import com.aiia.response.ResultCode;

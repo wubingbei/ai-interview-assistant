@@ -84,14 +84,14 @@ const rendered = computed(() => {
 }
 .markdown-body :deep(pre code) { background: none; padding: 0; }
 .markdown-body :deep(blockquote) {
-  border-left: 4px solid #409eff; padding: 4px 12px;
-  margin: 8px 0; color: #606266; background: #f0f7ff;
+  border-left: 4px solid #1e80ff; padding: 4px 12px;
+  margin: 8px 0; color: #606266; background: #e8f3ff;
 }
 .markdown-body :deep(table) { border-collapse: collapse; width: 100%; margin: 8px 0; }
 .markdown-body :deep(th), .markdown-body :deep(td) {
   border: 1px solid #e4e7ed; padding: 6px 12px; text-align: left;
 }
 .markdown-body :deep(th) { background: #f5f7fa; font-weight: 600; }
-.markdown-body :deep(a) { color: #409eff; }
+.markdown-body :deep(a) { color: #1e80ff; }
 .markdown-body :deep(hr) { border: none; border-top: 1px solid #e4e7ed; margin: 16px 0; }
 </style>

@@ -1,6 +1,6 @@
 package com.aiia.service.impl;
 
-import com.aiia.dto.NoteVO;
+import com.aiia.vo.NoteVO;
 import com.aiia.entity.Chunk;
 import com.aiia.entity.Document;
 import com.aiia.entity.Note;
@@ -47,6 +47,9 @@ public class NoteServiceImpl implements NoteService {
     private static final int CHUNK_SIZE = com.aiia.utils.ChunkConstants.CHUNK_SIZE;
     private static final int MIN_CHUNK_SIZE_CHARS = com.aiia.utils.ChunkConstants.MIN_CHUNK_SIZE_CHARS;
     private static final int MIN_CHUNK_LENGTH_TO_EMBED = com.aiia.utils.ChunkConstants.MIN_CHUNK_LENGTH_TO_EMBED;
+
+    /** 文档类型：知识库 */
+    public static final String DOCUMENT_TYPE_KNOWLEDGE_BASE = "KNOWLEDGE_BASE";
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -216,6 +219,7 @@ public class NoteServiceImpl implements NoteService {
         doc.setTitle(title);
         doc.setFileName(title + ".md");
         doc.setFileType("note");
+        doc.setDocumentType(DOCUMENT_TYPE_KNOWLEDGE_BASE);
         doc.setFileSize(0L);
         doc.setFilePath("");
         doc.setStatus(1);
@@ -260,6 +264,10 @@ public class NoteServiceImpl implements NoteService {
             String vectorId = com.aiia.utils.ChunkConstants.buildVectorId(documentId, i);
             c = c.mutate().id(vectorId).build();
             c.getMetadata().put("chunk_index", i);
+            // 不覆盖已有的 metadata（document_id/file_name 在构建时已设置）
+            c.getMetadata().putIfAbsent("document_id", documentId);
+            c.getMetadata().putIfAbsent("file_name", title);
+            c.getMetadata().putIfAbsent("document_type", DOCUMENT_TYPE_KNOWLEDGE_BASE);
             chunks.set(i, c);
 
             String text = c.getText();

@@ -1,6 +1,12 @@
 package com.aiia.controller;
 
-import com.aiia.dto.*;
+import com.aiia.dto.CreateInterviewRequest;
+import com.aiia.dto.SubmitAnswerRequest;
+import com.aiia.vo.AnswerResultVO;
+import com.aiia.vo.InterviewDetailVO;
+import com.aiia.vo.InterviewListItemVO;
+import com.aiia.vo.ScoreVO;
+import com.aiia.vo.StartInterviewVO;
 import com.aiia.response.Result;
 import com.aiia.service.InterviewService;
 import com.aiia.service.PdfExportService;
@@ -12,7 +18,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * 模拟面试接口
@@ -48,18 +53,6 @@ public class InterviewController {
         log.info("提交回答: recordId={}, chatId={}", req.getRecordId(), req.getChatId());
         AnswerResultVO vo = interviewService.submitAnswer(req, userId);
         return Result.ok(vo);
-    }
-
-    /**
-     * 提交回答（流式 SSE，实时推送打分过程）
-     */
-    @PostMapping(value = "/answer/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter answerStream(@Valid @RequestBody SubmitAnswerRequest req) {
-        Long userId = (Long) request.getAttribute("userId");
-        log.info("流式提交回答: recordId={}, chatId={}", req.getRecordId(), req.getChatId());
-        SseEmitter emitter = new SseEmitter(300_000L);
-        interviewService.submitAnswerStream(req, userId, emitter);
-        return emitter;
     }
 
     /**
@@ -129,5 +122,16 @@ public class InterviewController {
         Long userId = (Long) request.getAttribute("userId");
         ScoreVO vo = interviewService.retryChatScore(chatId, userId);
         return Result.ok(vo);
+    }
+
+    /**
+     * 删除面试（逻辑删除，级联删除所有题目）
+     */
+    @DeleteMapping("/{recordId}")
+    public Result<Void> delete(@PathVariable Long recordId) {
+        Long userId = (Long) request.getAttribute("userId");
+        log.info("删除面试: recordId={}, userId={}", recordId, userId);
+        interviewService.deleteInterview(recordId, userId);
+        return Result.ok();
     }
 }

@@ -269,7 +269,7 @@ onUnmounted(stopPolling)
 <style scoped>
 .header-actions { display: flex; gap: 8px; }
 .upload-text p { margin: 4px 0; font-size: 14px; color: #606266; }
-.upload-text em { color: #409eff; font-style: normal; }
+.upload-text em { color: #1e80ff; font-style: normal; }
 .resume-result { margin-top: 16px; padding: 16px; background: #f5f7fa; border-radius: 8px; }
 .resume-result h5 { font-size: 14px; margin: 12px 0 6px; color: #303133; }
 .exp-item { padding: 8px 0; border-bottom: 1px solid #e4e7ed; }

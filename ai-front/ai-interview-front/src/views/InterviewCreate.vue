@@ -2,7 +2,7 @@
   <div class="page-container">
     <h2 class="page-title">创建面试</h2>
     <el-card class="create-card">
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" style="max-width: 700px">
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" style="max-width: 800px">
         <el-form-item label="岗位名称" prop="jdTitle">
           <el-input v-model="form.jdTitle" placeholder="例如：Java高级开发工程师" />
         </el-form-item>
@@ -79,7 +79,7 @@ async function handleCreate() {
 </script>
 
 <style scoped>
-.create-card { max-width: 750px; }
+.create-card { max-width: 850px; }
 
 @media (max-width: 768px) {
   .create-card { max-width: 100%; }

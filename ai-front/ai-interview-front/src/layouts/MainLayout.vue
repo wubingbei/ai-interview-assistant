@@ -3,17 +3,17 @@
     <!-- 左侧导航 -->
     <el-aside :width="isCollapse ? '64px' : '220px'" class="aside">
       <div class="logo" @click="$router.push('/home')">
-        <span v-if="!isCollapse" class="logo-text">🤖 AI面试助手</span>
-        <span v-else class="logo-icon">🤖</span>
+        <span class="logo-mark">AI</span>
+        <span v-if="!isCollapse" class="logo-text">AI面试助手</span>
       </div>
       <el-menu
         :default-active="activeMenu"
         :collapse="isCollapse"
         :collapse-transition="false"
         router
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409eff"
+        background-color="#ffffff"
+        text-color="#4a4a5a"
+        active-text-color="#1e80ff"
       >
         <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
         <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历库</span></el-menu-item>
@@ -135,8 +135,10 @@
 
   <!-- 移动端：Drawer 侧滑菜单 -->
   <el-drawer v-model="mobileMenuVisible" direction="ltr" size="200px" :with-header="false" class="mobile-drawer">
-    <div class="drawer-logo" @click="mobileMenuVisible = false; $router.push('/home')">🤖 AI面试助手</div>
-    <el-menu :default-active="activeMenu" router background-color="#fff" text-color="#303133" active-text-color="#409eff" class="drawer-menu" @select="mobileMenuVisible = false">
+    <div class="drawer-logo" @click="mobileMenuVisible = false; $router.push('/home')">
+      <span class="logo-mark">AI</span> AI面试助手
+    </div>
+    <el-menu :default-active="activeMenu" router background-color="#fff" text-color="#4a4a5a" active-text-color="#1e80ff" class="drawer-menu" @select="mobileMenuVisible = false">
       <el-menu-item index="/home"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
       <el-menu-item index="/resume"><el-icon><Document /></el-icon><span>简历库</span></el-menu-item>
       <el-menu-item index="/notes"><el-icon><Notebook /></el-icon><span>知识库</span></el-menu-item>
@@ -283,19 +285,19 @@ async function handleLogout() {
 
 <style scoped>
 .main-layout { height: 100vh; }
-.aside { background: #304156; overflow-y: auto; overflow-x: hidden; transition: width 0.3s; }
+.aside { background: #fff; overflow-y: auto; overflow-x: hidden; transition: width 0.3s; border-right: 1px solid var(--border, #e5e7eb); }
 .aside .el-menu { border-right: none; }
-.logo { height: 60px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; font-weight: 600; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.1); }
-.logo-icon { font-size: 24px; }
-.header { display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #e4e7ed; padding: 0 20px; height: 60px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
+.logo { height: 60px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text, #1a1a2e); font-size: 16px; font-weight: 700; cursor: pointer; border-bottom: 1px solid #f2f3f5; letter-spacing: 0.03em; }
+.logo-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: var(--primary, #1e80ff); color: #fff; border-radius: 6px; font-size: 13px; font-weight: 700; letter-spacing: -0.5px; flex-shrink: 0; }
+.header { display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #e5e7eb; padding: 0 20px; height: 60px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
 .header-left { display: flex; align-items: center; gap: 16px; }
-.collapse-btn { cursor: pointer; color: #606266; }
-.collapse-btn:hover { color: #409eff; }
+.collapse-btn { cursor: pointer; color: #86909c; }
+.collapse-btn:hover { color: var(--primary, #1e80ff); }
 .header-right { display: flex; align-items: center; }
-.user-info { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #606266; }
-.user-info:hover { color: #409eff; }
+.user-info { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #4a4a5a; }
+.user-info:hover { color: var(--primary, #1e80ff); }
 .nickname { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.main-content { background: #f5f7fa; overflow-y: auto; height: calc(100vh - 60px); }
+.main-content { background: #f7f8fa; overflow-y: auto; height: calc(100vh - 60px); }
 
 /* 汉堡菜单按钮（仅移动端显示） */
 .hamburger-btn {
@@ -309,14 +311,14 @@ async function handleLogout() {
   width: 32px;
   height: 32px;
 }
-.hamburger-btn:hover { background: #f0f2f5; }
+.hamburger-btn:hover { background: #f2f3f5; }
 .hbar {
   display: block;
   height: 2px;
-  background: #606266;
+  background: #4a4a5a;
   border-radius: 1px;
 }
-.hamburger-btn:hover .hbar { background: #409eff; }
+.hamburger-btn:hover .hbar { background: var(--primary, #1e80ff); }
 
 /* 移动端 Drawer */
 .mobile-drawer :deep(.el-drawer__body) { padding: 0; background: #fff; }
@@ -325,20 +327,21 @@ async function handleLogout() {
   display: flex;
   align-items: center;
   padding: 0 20px;
-  color: #303133;
+  color: #1a1a2e;
   font-size: 16px;
   font-weight: 600;
-  border-bottom: 1px solid #ebeef5;
+  border-bottom: 1px solid #f2f3f5;
   cursor: pointer;
+  gap: 8px;
 }
 .drawer-menu { border-right: none !important; }
 .drawer-menu :deep(.el-menu-item) {
   height: 44px; line-height: 44px; font-size: 14px;
-  border-bottom: 1px solid #f2f2f2; margin: 0; padding: 0 20px !important;
+  border-bottom: 1px solid #f2f3f5; margin: 0; padding: 0 20px !important;
 }
 .drawer-menu :deep(.el-menu-item:last-child) { border-bottom: none; }
-.drawer-menu :deep(.el-menu-item:hover) { background-color: #f5f7fa !important; }
-.drawer-menu :deep(.el-menu-item.is-active) { color: #409eff !important; background-color: #ecf5ff !important; }
+.drawer-menu :deep(.el-menu-item:hover) { background-color: #f7f8fa !important; }
+.drawer-menu :deep(.el-menu-item.is-active) { color: #1e80ff !important; background-color: #e8f3ff !important; }
 
 @media (max-width: 768px) {
   .aside { display: none; }

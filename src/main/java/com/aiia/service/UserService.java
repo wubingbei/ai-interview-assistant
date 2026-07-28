@@ -1,7 +1,7 @@
 package com.aiia.service;
 
 import com.aiia.dto.LoginResponse;
-import com.aiia.dto.UserProfileVO;
+import com.aiia.vo.UserProfileVO;
 
 /**
  * 用户服务接口

@@ -1,6 +1,12 @@
 package com.aiia.controller;
 
-import com.aiia.dto.*;
+import com.aiia.dto.ChangePasswordRequest;
+import com.aiia.dto.LoginRequest;
+import com.aiia.dto.LoginResponse;
+import com.aiia.dto.RegisterRequest;
+import com.aiia.dto.SendCodeRequest;
+import com.aiia.dto.UpdateProfileRequest;
+import com.aiia.vo.UserProfileVO;
 import com.aiia.response.Result;
 import com.aiia.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
